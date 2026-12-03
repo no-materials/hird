@@ -895,7 +895,9 @@ pure data and the future runtime is only one of its producers.
 **Date**: 2026-07-06
 **Status**: Accepted (closes the handler-signature gap ADR-013 §1 deferred,
 using the operation signatures ADR-015 introduced; an extern arm's `Exn` is
-checked against the tool's row per ADR-031)
+checked against the tool's row per ADR-031; a tool arm's handler row is
+bounded, and no longer joins the block's row, and an arm may not name a
+checker-known head, per ADR-032)
 
 ### Context
 
@@ -1216,7 +1218,8 @@ when a handler forwards a received reply channel to another actor via
 ## ADR-021: Crash-vs-error boundary — domain errors are effect values, crashes diverge (OD1)
 
 **Date**: 2026-07-09
-**Status**: Accepted
+**Status**: Accepted (an `Exn` arm is rejected until the runtime catches a
+raised error, per ADR-032)
 
 ### Context
 
@@ -1505,7 +1508,8 @@ so that promise is currently unimplementable as stated.
 **Date**: 2026-07-27
 **Status**: Accepted (gives ADR-022 §3's registry a Hirð-level surface;
 complements ADR-020 §6's no-snapshot rule; §1 admits an extern's `Exn` per
-ADR-031)
+ADR-031; §1's purity rule replaced, and §3 confined to `main`'s process, by
+ADR-032)
 
 ### Context
 
@@ -1793,7 +1797,8 @@ clean as its start: trees shut down, audit stream synced, then halt.
 ## ADR-026: Time as a capability — `clock`, `schedule`, `self`, and request timeouts
 
 **Date**: 2026-08-28
-**Status**: Accepted (applies ADR-006 to time; builds on ADR-019/020/024)
+**Status**: Accepted (applies ADR-006 to time; builds on ADR-019/020/024;
+a clock gains a handler-only read, `now`, per ADR-032)
 
 ### Context
 
@@ -2323,7 +2328,8 @@ remaining gap; it is a separate stream and not part of this decision.
 **Date**: 2026-11-02
 **Status**: Accepted (gives ADR-023's "if FFI lands" its form; amends
 ADR-023 §1's pure-handler rule and ADR-017's row-free match for extern
-arms)
+arms; an extern may also be the inner handler of a wrapper arm, whose
+`next` applies §4's check, per ADR-032)
 
 ### Context
 
@@ -2468,6 +2474,18 @@ effectful and stateful installed handlers. A decision there can let such a
 handler call an extern without revisiting this one, because the extern
 would still run only inside a dispatched tool call.
 
+*Amended 2026-12-03*: ADR-032 decides that question. Hirð code still
+cannot call an extern (C0066). Running only inside a dispatched call
+preserves the audit and replay argument above, but not §4. The dispatcher
+checks a result after the handler returns, so a Hirð wrapper that called
+an extern would use the foreign value before the check.
+
+ADR-032 adds a wrapper arm, `wrap(extern, wrapper)`. It gives the Hirð
+wrapper a `next` that calls the extern and checks its result as §4 checks
+a record, before the wrapper sees it. A meter, gate or fault injector over
+a foreign handler is therefore written in Hirð, with state in the
+runtime's resources, and §4 still holds.
+
 ### Alternatives considered
 
 - **Externs callable anywhere, as with Gleam's `@external`.** The
@@ -2502,6 +2520,627 @@ would still run only inside a dispatched tool call.
   a module lists its `extern_modules`.
 - Foreign code runs unsandboxed in the program's emulator. Rows bound what
   Hirð code does, not what the Erlang code does.
+
+---
+
+## ADR-032: Effectful tool handlers — declared errors and handler-only state
+
+**Date**: 2026-12-03
+**Status**: Accepted (replaces ADR-023 §1's purity rule and confines its
+§3 to `main`'s process; bounds the handler rows ADR-017 leaves out of the
+match, and the heads its arms may name; defers ADR-021 §1's handler form
+for `Exn`; gives ADR-026's clock a handler-only read; answers ADR-031's
+relation to effectful installed handlers, and lets a wrapper arm reach an
+extern through a checked `next`)
+
+### Context
+
+ADR-023 §1 admits only pure installed handlers (C0051). A registry entry
+runs later, in arbitrary processes, against whatever handler map the call
+site carries, so the install's row can promise nothing about those sites.
+ADR-031 §3 made one exception: the `Exn` an extern's tool declares. The
+interceptors worth installing all keep state or perform effects: a meter,
+a rate limiter, an approval gate and a fault injector. None of them can be
+written in Hirð today. Checked against the current compiler:
+
+- **No state.** `Clock` is the only built-in capability, and `hird_clock`
+  exports `real/0` and `schedule/4`. There is no counter or table, and
+  nothing reads the time.
+- **No domain error from Hirð.** Only Erlang raises an `Exn`, by throwing
+  `{hird_exn, E}`. In Hirð, `raise(Denied(s))` is an unbound name (C0003).
+  The dispatcher already records a thrown error as an `err` result, so
+  the path exists, but Hirð code cannot reach it.
+- **No effects.** C0051 rejects every effect in an installed handler: a
+  nested `Tool<Log>`, a `Send` to an approval actor, and a `schedule`
+  through a captured clock.
+- **No reach.** A wrapper cannot call the extern it wraps (C0066). A
+  wrapper that calls the tool it handles resolves back to itself. In
+  production a tool's handler is an extern, so no interceptor over a real
+  tool can be written in Hirð: a meter would wrap only a mock.
+- **What already works.** An install arm may be a lambda that captures a
+  value, a `Clock` included. The emitted registry fun closes over the
+  value, and a spawned actor's call resolves through it.
+
+`handle` blocks already admit effectful tool handlers. They show two things
+an effectful handler must not do, and two ways a row can lose an effect
+that still happens:
+
+- **Nested dispatch breaks replay.** Take a `handle` arm for `Tool<Fetch>`
+  whose handler logs through `Tool<Log>`. It records `Log` and then
+  `Fetch`, because a record is written when its call completes. A replay
+  of that faithful recording offers `Fetch`, finds `Log`, and fails with
+  `tool_mismatch` at position 0. The replay serves the outer call and never
+  runs its handler, so nothing can ever match the inner record.
+- **A handler's own effects are checked at one site and resolved at
+  another.** The checker charges a `handle` arm's own effects to its
+  block: they join the block's row and must be discharged outside it.
+  Koka types handlers the same way: in its handler judgment, "ε represents
+  the effects to be handled by outer handlers" (Xie, Cong and Leijen,
+  *First-class Names for Effect Handlers*, MSR-TR-2021-10, §3.2). Hirð's
+  dispatcher instead passes the handler the call site's map (ADR-022 §1).
+  Consider `handle { Tool<Fetch> → real } in handle { Tool<Fetch> → metered }
+  in …`, where `metered` calls `fetch`. It type-checks, with the inner call
+  charged to `real`. At run time the call site's map sends that call back to
+  `metered`, so the program never terminates and records nothing.
+- **A `handle` inside a handler hides a dispatch from the handler's row.**
+  Take an installed `Tool<Llm>` handler whose body wraps a `log` call in
+  `handle { Tool<Log> → quiet }`. Its row is empty, so C0051 accepts it.
+  Called from a spawned actor, it records `Log` and then `Llm`, and the
+  replay fails with `replay_divergence` at position 0. A wrapper that
+  handles its own tool the same way records two `Llm` calls. Its replay
+  serves the inner record to the outer call and ends `replay_incomplete`.
+- **An arm can discharge a head that nothing handles.** A `handle` arm may
+  name any effect head, built-in ones included, and the checker subtracts
+  it from the body's row. Only tool arms are ever invoked. So a `main`
+  declared pure can `install` under `handle { Install → … }`, and the same
+  holds for `Clock`, `Spawn`, `Send` and `Exn<E>`. An `Exn` arm is emitted
+  into the handler map, but no code reads it, so a raised error still ends
+  the process.
+
+Koka keeps the two sites together by scope. A named handler's name is tied
+to a rank-2 scope variable, so it cannot escape its handler. The unscoped
+variant instead raises an exception at run time when no handler is found.
+A registry entry is unscoped by design, because supervisors start and
+restart actors from static specs (ADR-020 §6). So no handler in scope at an
+install covers that entry's uses. Only the runtime outlives every use.
+
+**Cost.** `install` lowers to `hird_handlers:with_handlers/2`. That is a
+persistent_term put per key and, on restore, an erase or a put back. An
+`install` in an actor's handler runs on every message: the actor compiles
+to `with_handlers` inside its `handle_cast` clause. OTP 28's persistent_term
+documentation says: "When a (complex) term is deleted (using `erase/1`) or
+replaced by another (using `put/2`), a global garbage collection is
+initiated", and "All processes in the system will be scheduled to run a
+scan of their heaps for the term that has been deleted". It also says that
+updating or deleting a term "will trigger a global GC if the term does not
+fit in one machine word". A handler fun never fits in one word.
+
+`erase/1` returns as soon as the scan is initiated. The literal-area
+collector then visits every process, for one released term at a time. So
+the cost that grows with the process count is the drain after the caller
+returns, not the caller's own time. The figures below are per install of
+one fresh key. They were taken on OTP 28 with 32 schedulers on a shared,
+loaded host, as the median of 5 interleaved rounds of 100, over two passes:
+
+```text
+idle processes   caller          until drained    scheduler-busy
+            10   0.68–0.69 ms    1.5 ms           1.6 ms
+         1 000   0.71–0.73 ms    2.4 ms           4.1 ms
+        10 000   0.42–1.30 ms    4.9–10.8 ms      13–26 ms
+       100 000   0.58–0.92 ms    43–78 ms         144–218 ms
+```
+
+The same cycle costs 0.6–1.4 µs on an ETS table with `read_concurrency`
+and under 0.6 µs as a threaded-map merge, at every size. The following
+command reproduces the caller and drain columns from a clean checkout. It
+uses only the committed runtime; `<dir>` is any scratch directory:
+
+```sh
+erlc -o <dir> runtime/hird_handlers.erl && erl -noshell -pa <dir> -eval '
+  [C] = [P || P <- processes(), process_info(P, initial_call) =:=
+         {initial_call, {erts_literal_area_collector, start, 0}}],
+  Drain = fun D() -> R = make_ref(), C ! {get_status, R, self()},
+            receive {R, idle} -> ok; {R, working} -> D() end end,
+  [begin
+     Ps = [spawn(fun() -> S = lists:seq(1, 100), receive _ -> S end end)
+           || _ <- lists:seq(1, N)],
+     Drain(), K = make_ref(), T0 = erlang:monotonic_time(microsecond),
+     [hird_handlers:with_handlers([{{tool, {K, I}}, fun(A, _) -> {K, A} end}],
+                                  fun() -> ok end) || I <- lists:seq(1, 100)],
+     T1 = erlang:monotonic_time(microsecond), Drain(),
+     T2 = erlang:monotonic_time(microsecond),
+     [exit(P, kill) || P <- Ps],
+     io:format("~7b processes: ~8.1f us caller, ~8.1f us drained per install~n",
+               [N, (T1 - T0) / 100, (T2 - T0) / 100])
+   end || N <- [10, 1000, 10000, 100000]],
+  halt().'
+```
+
+Two runs of that command drained 0.74–1.5 ms per install at 10 processes
+and 56–66 ms at 100 000. `runtime/bench/bench.sh install` times only the
+caller's side of a replace. It cannot show the drain.
+
+Every dispatch that resolves through the registry reads it once. The
+figures below are per read of an installed handler that captures a ref and
+a 64-byte binary, as the median of 5 interleaved rounds, over two passes:
+
+```text
+store                                  1 reader     32 readers
+persistent_term (lookup_handler/1)     30–65 ns     82–83 ns
+ETS, read_concurrency                  89–183 ns    216–232 ns
+threaded map (maps:find/2)             21–50 ns     62–65 ns
+```
+
+These figures need compiled loops. They come from a scenario on the runtime
+bench kit that is not committed.
+
+The restore also races. In five runs, eight processes each ran 2 000
+`with_handlers` scopes on one key. In each run's 16 000 lookups, a lookup
+saw another process's handler 1–5 times and found no handler 0–1 times.
+In four of the five runs an entry was still installed after every scope had
+ended. A restore had put back a handler it saved while another scope was
+open. Two Hirð actors installing around 3 000 calls each did not hit the
+race in three runs. ADR-023 §3 accepted the race "where installation
+happens at startup and test setup", but nothing enforces that.
+
+A guard against dispatch inside a handler costs a dictionary read, a write
+and an erase on each live dispatch. Timed alone around a fun call, those
+took 43–44 ns. A copy of the dispatcher with the guard was timed against
+the committed one on a registry-resolved dispatch with no audit sink, the
+cheapest kind. Over two runs of 15 paired, interleaved rounds of 200 000
+calls, the dispatch took 1.90–1.92 µs, and the guard added a median of
+84–93 ns (quartiles 64–96 ns). That is about 4%. Most of a dispatch here
+is the timestamp's clock read. A dispatch with a sink also encodes and
+sends its record, so the guard's share is smaller. `lookup_handler/1` is
+untouched, so lookup is no slower. These figures, like the lookup table,
+come from uncommitted code.
+
+A Hirð wrapper around an extern can only be safe if the extern's result
+is checked before the wrapper uses it. That is one more check per call,
+on top of the record's. An Erlang prototype checked the result by encoding
+a whole `Llm` record, which took about 6.1 µs per call (7 rounds of
+200 000). That bounds the extra cost. Checking the result alone does
+less. A generic tool's result can only be checked at the call site's type
+arguments, which a handler never receives today. Passing them to a wrapped
+entry needs the dispatcher to tell that entry apart from a plain one, by
+arity. Timed the same way as the guard, the arity test changed a dispatch
+by a median of 1–3 ns, with quartiles on both sides of zero.
+
+### Decision
+
+1. **A tool handler's row holds the tool's declared error and handler-only
+   effects, nothing else.** This applies to every `Tool<X>` arm, in
+   `install` and in `handle`. The handler's row must be closed. Each entry
+   must be an `Exn<E>` that `X` declares, or a handler-only effect
+   (rule 3). C0051 covers every tool arm and says so.
+
+   C0051 still rejects `Tool<…>`, `Send`, `Await`, `Spawn`, `Schedule`,
+   `Install`, `Supervise`, `Stand`, `Clock` and user-declared heads. An
+   extern's row stays as ADR-031 §3 bounds it.
+
+   A tool arm's handler-only effects do not join its block's row. Its
+   `Exn` already reaches every caller through the tool's declared row
+   (ADR-015 §1). So a tool arm adds nothing to its block's row beyond the
+   effects of evaluating the handler expression itself.
+
+   Non-tool arms are unchanged apart from rule 6, since no emitted code
+   invokes them. This rule replaces ADR-023 §1's purity rule and ADR-031
+   §3's statement of it. For tool arms, it also replaces ADR-017's "handler
+   effects join the block's row".
+
+2. **`raise(e)` raises a domain error.** `raise` is a contextual keyword
+   form, typed `∀a. (E) → a` with row `{Exn<E>}`. This reuses the
+   fresh-result encoding of `crash!` (ADR-021 §3). It lowers to
+   `erlang:throw({hird_exn, E})`, the form ADR-022 §2 froze for it. When a
+   tool handler raises, the dispatcher records an `err` result and rethrows
+   it. There is no handling form yet (rule 6). A raised error that nothing
+   catches ends the process, just as an error thrown by an Erlang handler
+   does today.
+
+3. **Handler-only effects, and the first resources behind them.** A
+   handler-only effect is a checker-known head whose operations are
+   runtime calls that read no handler map. It may be performed only inside
+   a dispatched tool call. A handler-only head is an error (a new code) in
+   the row of `main`, of an actor's `init` or handler, or of a supervisor
+   child's `start_args`. Every Hirð evaluation starts at one of these, or
+   inside a handler the dispatcher invoked. Rows propagate from callee to
+   caller, and rule 6 keeps an arm from discharging a handler-only head.
+   So a handler-only effect is reached only through a tool arm.
+
+   The resources are ADR-006 opaque capabilities, built in like `Clock`
+   and kept off the wire by C0032:
+
+   - **`Counter`.** `counter()` creates a counter at zero and carries the
+     ordinary bare effect `Counter`, following the `clock()` precedent.
+     `tally(c, n)` adds `n` and returns the new value, so `tally(c, 0)`
+     reads it. `compare_and_set(c, old, new)` stores `new` if the counter
+     holds `old`, and returns whether it did. Both carry the handler-only
+     head `Tally`. The runtime holds a counter in one signed 64-bit
+     `atomics` slot.
+   - **`now(clock)`.** It reads wall-clock milliseconds through a `Clock`
+     and carries the handler-only head `Now`. Program code still cannot
+     read the time. A process that needs the time gets it from a tool,
+     which records it.
+   - **An approval gate.** The gate is a rendezvous. One operation parks
+     the calling handler until another answers its ticket. A second parks
+     until a request is pending, and a third answers. Its operations are
+     handler-only. Its surface is fixed when it is built.
+
+   A handler obtains its resources by capture at the install site, for
+   example `Tool<Fetch> → \a -> flaky(calls, mock_fetch, a)`. Capture
+   compiles today. Resources need no new arm form and no extra handler
+   parameter, and ADR-017's signature match is unchanged. Rule 5's wrapper
+   arm exists to reach the wrapped handler, not a resource.
+
+4. **`install` runs only in `main`'s process.** `Install` in the row of an
+   actor's `init` or handler is an error (a new code). The check is on the
+   row, so it also catches a helper that installs, which a lexical check
+   like C0054's would miss. Rule 1 already keeps `Install` out of tool
+   handlers, and `start_args` are pure except for `Clock`. So every
+   `with_handlers` runs in the process that runs `main`. Scopes in one
+   process nest, so each restore puts back what its own scope replaced, and
+   the race above cannot occur. The registry stays in persistent_term, and
+   dispatch reads it as before.
+
+5. **A wrapper arm reaches a foreign handler through a checked `next`.**
+   `wrap(inner, wrapper)` is a contextual keyword form. It is legal only as
+   the whole handler of a `Tool<X>` arm, in `install` or in `handle`.
+
+   - `inner` is any handler the arm could hold alone: an extern
+     (ADR-031) or a Hirð function.
+   - `wrapper` takes `next` and the arguments. It has type
+     `(A → R ! ρ) → A → R ! ρ′`, where `A → R` is X's operation and ρ is
+     `inner`'s row.
+   - Rule 1 bounds ρ′ once ρ is instantiated, and C0034 covers the
+     wrapper's type.
+
+   At run time the dispatcher calls `wrapper(next, args)`, and `next`
+   calls `inner`. The arm compiles to a handler entry that also takes the
+   call site's type arguments, which a plain entry never receives. The
+   dispatcher tells the two kinds of entry apart by arity and passes the
+   type arguments to a wrapped one. So `next` checks a generic tool's
+   result at the call's own types. The registry accepts both kinds of
+   entry.
+
+   - **The check.** Before `next` returns an extern's result, it checks
+     the result against X's result shape, as ADR-031 §4 checks a record,
+     and under the same condition: an audit sink is running. A
+     result that does not fit raises `{handler_result, X, Mismatch}`, so
+     the wrapper never sees a foreign value unchecked. The dispatcher
+     checks a result only after its handler returns. A Hirð wrapper that
+     called an extern itself would use the foreign value first, so C0066
+     still rejects every other use of an extern.
+   - **Errors.** An error raised by `inner` passes through `next`
+     untouched. The outer dispatch then checks and records it.
+   - **Not a dispatch.** `next` writes no record, and rule 7 does not
+     refuse it. The record shows the call as the program made it and the
+     result as the program received it.
+   - **No escape.** `next` cannot outlive the call. The wrapper's result
+     has a wire type, which C0032 keeps free of functions, and nothing a
+     handler may perform can store a function.
+
+   So Hirð code reaches foreign code only through a dispatch, or through
+   `next` inside one.
+
+6. **Arms name only tools and user-declared effects.** A `handle` or
+   `install` arm whose head is checker-known is an error (a new code).
+   That covers `Clock`, `Install`, `Supervise`, `Stand`, `Spawn`, `Send`,
+   `Await`, `Schedule`, `Exn` and the handler-only heads. No emitted code
+   invokes such an arm, so it would only subtract from the row an effect
+   that still happens. A user-declared head names no operation, so its arm
+   stays legal. ADR-021 §1 names an effect handler as one way to handle a
+   domain error. An `Exn` arm can return once the runtime catches a raised
+   error, and that handling form is a decision of its own. Rule 5 relies
+   on a wrapper being unable to catch an error raised through `next`. So
+   such a form must check a foreign error against the tool's error shape
+   before a wrapper can see it.
+
+7. **The dispatcher refuses a dispatch inside a handler.** While a handler
+   runs, the dispatcher keeps the tool's name in the calling process's
+   dictionary. A dispatch that finds a name there fails with
+   `{nested_dispatch, Outer, Inner}` before it resolves a handler or writes
+   a record. Rule 1 rejects the nesting a handler's row shows. This rule
+   catches two cases the checker cannot see: nesting that a `handle`
+   inside the handler hides from its row, and nesting in a handler
+   installed from Erlang. It sees one process only. An Erlang handler that
+   messages another process, which then dispatches, stays outside the
+   guarantee, as ADR-031 says. The guard adds about 45–90 ns to a dispatch
+   and leaves lookup unchanged (Context).
+
+### Soundness, audit and replay argument
+
+The argument rests on two properties of one process P. The first is the
+invariant:
+
+> For every expression `e` that P evaluates, each effect P performs while
+> evaluating `e` is either in row(`e`), or is handler-only and performed by
+> the handler of a tool call that `e` dispatches, between the dispatcher
+> resolving that handler and recording its result.
+
+The record a dispatch writes belongs to the runtime and is in no row, as
+before.
+
+The second is non-interference:
+
+> No Hirð code, in any process, observes a handler-only effect except
+> through a tool result that the dispatcher recorded.
+
+*The invariant.* By rule 1, a tool handler's own row holds only two kinds
+of entry. One is a declared `Exn`, which row(`e`) already holds, because a
+call to the tool adds the tool's declared row. An arm subtracts only
+`Tool<X>`. The other is a handler-only effect. By rule 3,
+handler-only effects are never in a root's row. Every callee's row reaches
+a root, so a handler-only effect can only be performed inside a dispatched
+handler.
+
+An effect leaves a row only through an arm. By rule 6, an arm names a tool
+or a user-declared head. A user-declared head has no operation to perform.
+A tool arm's effect is a dispatch, which rule 7 refuses inside a handler.
+So an arm hides no effect that its handler's row should show.
+
+A wrapper arm adds nothing to this. Rule 1 bounds the wrapper's row.
+`next`'s row is `inner`'s, which rule 1 or ADR-031 §3 bounds. What an
+extern does in Erlang is the tool's own work, as it is for an unwrapped
+extern. It happens only inside the dispatched call, because `next` cannot
+outlive that call.
+
+No admitted handler effect reads a handler map: a raise is a throw, and a
+resource operation is a runtime call. So a handler means the same at every
+call site, and the install's row has nothing left to promise about those
+sites. That is the obligation ADR-023 §1 could not discharge for arbitrary
+rows. A registry entry outlives every lexical scope and crosses processes.
+The only party whose extent covers all of its uses is the runtime, and
+under these rules the runtime discharges every effect a handler performs.
+
+*Non-interference.* A resource is opaque, and its only operations are
+handler-only. C0032 keeps it out of every tool signature, so it is never
+part of a recorded value. Some processes hold a resource without being
+inside a handler, such as an actor sent a counter in a message. Such a
+process cannot operate the resource. So the state a handler keeps, and the
+time it reads, reach Hirð code only as values that handlers return, and
+the dispatcher records each of those values.
+
+Timing is outside this property. A handler that parks, or is slow, delays
+its caller in a live run, while a replay serves the result at once. A
+program that races such a call against a `request` timeout or a scheduled
+message can therefore take a different path on replay. Every slow handler
+already has this property.
+
+*ADR-031's three promises.*
+
+- **Rows are honest.** This is the invariant.
+- **Every tool call is recorded.** A tool call happens only at a
+  `Tool<…>` call site, and every such site emits a dispatch (ADR-022 §2).
+  Rule 1 keeps `Tool<…>` out of handler rows, and rule 7 refuses the
+  dispatches that a `handle` inside a handler hides. So no dispatch inside
+  a handler writes a record. Each other dispatch writes one record: `ok`,
+  or `err` for a raise. A wrapper arm's `next` is part of its tool call,
+  not another call. A handler that crashes is not recorded; see
+  Consequences.
+- **A replay serves every tool result from the log and runs no handler.**
+  The replayed dispatch never resolves a handler (ADR-030). By
+  non-interference, skipping a handler removes only effects that no Hirð
+  code observes except through results, and the log supplies the results.
+  Each process therefore receives its recorded results and, by ADR-030's
+  argument, makes its recorded calls. Nested records, which a skipped
+  handler could never reproduce, no longer arise. Skipping a wrapper also
+  skips its `next` and the extern behind it.
+
+*ADR-031 §4.* A foreign value reaches Hirð code only after the tool's
+shapes accept it. That happens through the dispatcher's check on a
+handler's result, or through `next`'s check on a wrapped extern's result.
+Both checks run while an audit sink runs, and every program `hird` builds
+starts one.
+
+*Counterexamples.* Each case below was written as a Hirð program and run.
+Where today's checker already rejects the program, the Erlang handler it
+would compile to was installed into the registry and run instead.
+
+- A handler that logs through `Tool<Log>`, a nested dispatch, is rejected
+  by rule 1. Under today's `handle`, its replay fails with `tool_mismatch`.
+- A handler that messages an approval actor, which then logs, is rejected
+  by rule 1. When run, the approver's record is never produced on replay,
+  and the replay fails with `replay_incomplete`.
+- A handler that schedules a message through a captured clock is rejected
+  by rule 1, because `Schedule` is not handler-only.
+- A wrapper that calls the tool it handles is rejected by rule 1. Under
+  today's `handle`, it loops.
+- A wrapper that calls its extern directly is still rejected (C0066).
+  Written as a wrapper arm, the same wrapper gets a checked `next`. In the
+  prototype, an extern that returned a binary for an `Int` field crashed
+  inside `next` with `handler_result`. The meter that wrapped it still
+  read zero.
+- A handler that hides a nested `log` or `llm` call behind its own
+  `handle` checks today, and its replay fails, as Context shows. Rule 7
+  refuses it. A copy of the dispatcher with the guard crashed both cases
+  live with `nested_dispatch`, and wrote no record.
+- A `handle` arm for `Install`, `Clock`, `Spawn`, `Send` or `Exn<E>`
+  checks today and removes the head from a pure `main`'s row. Rule 6
+  rejects it.
+- Program code that reads a counter which handlers tally is rejected by
+  rule 3. When run, the counter held 10 tokens after the live run and 0
+  after the replay, while the recorded `Usage` result was 10 in both.
+- An install in a helper that an actor calls is rejected by rule 4, which
+  checks rows.
+- A fault injected as a crash is not recorded; see Consequences.
+- A fault, a denial or a rate limit that raises the tool's declared `Exn`
+  becomes an `err` record. Its replay is identical: the same records, the
+  same crash reasons, and no divergence.
+
+A prototype installed handlers into the registry from Erlang, under
+generated actors. The handlers did only what these rules admit, except
+that the throttle slept:
+
+- a meter that tallied tokens from a spawned actor's calls;
+- a gate that parked an agent until an approver actor answered. The
+  approver learned of the request only through its own tool calls;
+- a rate limiter that read the time and a counter, and claimed the slot
+  with a compare-and-set. It raised `TooSoon`, carrying the measured gap,
+  for a call that came 2 ms after the last. The replay served that gap
+  from the log;
+- a throttle that slept to space calls 50 ms apart. These rules add no
+  sleep; see Alternatives;
+- a fault raised on the second call of a supervised worker;
+- a wrapper arm: the meter wrapped around an Erlang stand-in for an
+  extern, through a `next` that checked each result. The program's three
+  `llm` calls reached the extern and tallied 10 tokens, under a dispatcher
+  carrying rule 7's guard, which `next` did not trip;
+- a wrapper arm over the generic `Echo<t>`, called at `String` and then
+  at `Int`. An extern that always answered a binary passed `next`'s check
+  at `String` and failed it at `Int`, with `handler_result`. The wrapper
+  had counted only the first call.
+
+Each recorded run replayed without divergence and ran no handler and no
+extern. The meter stayed at zero and the gate was never touched. The
+recorded usage, approval, gap, timing and fault were all served from the
+log.
+
+### Alternatives considered
+
+- **Route (a) as posed: closed, non-empty rows discharged by
+  runtime-provided base handlers.** Rule 3 keeps one part of it: the
+  runtime discharges a handler's effects. Two parts are rejected.
+  Discharging through a base handler map is the call-site resolution that
+  made the wrapper loop. Admitting `Tool<…>` or `Send` breaks replay, as
+  the counterexamples show.
+- **Route (b) as posed: capability resources passed into handlers at
+  install time.** Resources and capture are kept. Two parts are rejected.
+  A parameter or arm form to pass resources is unnecessary, because
+  capture already passes them. Operations that program code may use are
+  unsafe, because a read outside a dispatched call returns a different
+  value on replay.
+- **Route (c): Erlang-level middleware in `hird_handlers`.** Rejected as a
+  mechanism. Middleware has no rows and no checker, so nothing rejects one
+  that dispatches a nested call or messages a program process. Both run
+  today from Erlang, and both fail to replay. An Erlang interceptor already
+  has a recorded home: an extern used as the tool's handler (ADR-031). A
+  second, unchecked path would add risk and no reach.
+- **Recording nested calls and consuming them with the outer call on
+  replay.** Nesting would have to ride in the record, which is a
+  `schema_version` change. A replay would also have to emit records it
+  never offered.
+- **Recording handler crashes.** A third result tag would also change the
+  wire format. That is a separate decision.
+- **An ETS registry.** It makes the install cost flat. But every
+  registry-resolved dispatch would read about three times slower and copy
+  the handler out of the table. Rule 7 adds a similar amount to each
+  dispatch, but it buys a guarantee that nothing else provides at that
+  price. ETS would only buy relief from a cost that rule 4 already
+  confines.
+- **Scoped installs as threaded maps.** This is the cheapest store. But a
+  map never crosses `spawn` (ADR-020 §6), and reaching spawned actors is
+  the reason `install` exists.
+- **A lexical confinement check, as C0054 does for `stand`.** It misses a
+  helper that installs.
+- **Keeping externs handlers only, with foreign wrappers written in
+  Erlang.** Every interceptor over a real tool would then sit outside the
+  checker. The same meter would also be written twice: once in Hirð for
+  mocks, and once in Erlang for production.
+- **Calling externs from any Hirð code in a handler, checked at the
+  call.** The extern's own shapes would have to join the signature table,
+  and foreign calls could appear anywhere in a handler's code. The wrapper
+  arm confines them to one `next`, which is checked against the tool's
+  shapes, which are already in the table.
+- **A row head on every `handle` with a tool arm, instead of rule 7.** It
+  would catch a hidden nested dispatch at compile time, the way `Install`
+  marks an install. But every program that mocks a tool would carry the
+  head in its rows, for a shape that matters only inside a handler. It
+  would also miss handlers installed from Erlang. Rule 7 covers both, for
+  about 45–90 ns per dispatch. This head is the option with no run-time
+  cost.
+- **A handler-only wait.** The prototype's throttle slept and replayed
+  cleanly, so a wait would be sound. But a limiter that rejects meets the
+  need, and a wait can be added later. The gate parks because it waits on
+  another process's recorded tool call. A wait on the clock alone would
+  only delay.
+
+### Consequences
+
+- The four interceptors can be written in Hirð, over mocks and over real
+  tools alike. Each takes the handler it wraps as `next`. The row tail `r`
+  lets one wrapper take a pure mock or an extern that raises:
+
+  ```
+  fn metered(spent: Counter, next: LlmArgs → LlmReply ! {r}, a: LlmArgs)
+    → LlmReply ! {Tally, r} =
+    let out = next(a) in
+    let _ = tally(spent, out.tokens) in
+    out
+
+  fn spaced(clock: Clock, last: Counter, next: DeployArgs → String ! {r},
+    a: DeployArgs) → String ! {Tally, Now, Exn<DeployError>, r} =
+    let t = now(clock) in
+    let prev = tally(last, 0) in
+    if t - prev >= 1000 && compare_and_set(last, prev, t) then next(a)
+    else raise(TooSoon(a.service))
+
+  fn flaky(calls: Counter, next: FetchArgs → Int ! {r}, a: FetchArgs)
+    → Int ! {Tally, Exn<FetchError>, r} =
+    if tally(calls, 1) == 2 then raise(Fault("injected on call 2"))
+    else next(a)
+  ```
+
+  `main` creates the resources and installs the wrappers. Staging and
+  production differ only in the inner handler:
+
+  ```
+  let spent = counter() in
+  install { Tool<Llm> → wrap(mock_llm, \next a -> metered(spent, next, a)) }
+  in run_agents()
+
+  install { Tool<Llm> → wrap(erl_llm, \next a -> metered(spent, next, a)) }
+  in run_agents()
+  ```
+
+  An approval gate parks its handler on the gate and raises `Denied` on a
+  refusal. The approver is an ordinary actor, which takes requests and
+  answers them through two tools whose handlers operate the gate.
+- A wrapper may call `next` zero, one or more times. A cache or a denial
+  skips the extern, and a retry calls it again. The record counts the
+  program's calls, not the extern's. Retrying after a raised error awaits
+  a handling form (rule 6).
+- A wrapper over a generic tool cannot read the fields of its result,
+  whose type is a parameter. A meter over `LLMCall<t>` counts calls or
+  tallies its arguments. Metering tokens needs a tool whose reply type
+  carries them.
+- Some existing code breaks. Tool arms in `handle` whose handlers perform
+  any effect other than a declared `Exn` are now rejected. That covers the
+  checker's `audit_sink.hird` fixture, whose wrapper calls the tool it
+  handles and would loop if run. It also covers one inference test and two
+  emitter tests whose `Tool<Repo>` handler carries a user effect. No demo
+  and no program that the test suite runs is affected. With rule 7's guard
+  and wrapped-entry dispatch in place, the runtime's eunit suite passed
+  124 of 124, and `demo/real_tool` wrote the same records. `install` in an
+  actor becomes an error, and so does an arm that names a checker-known
+  head, which no code in the repository has.
+- `spaced` admits a call only if it claims the slot. A rejected call leaves
+  the slot alone, so a caller that keeps trying early is admitted once the
+  window has passed.
+- The checker gains three codes. C0051 widens, and C0034 and C0066 learn
+  the wrapper arm. The parser gains the contextual forms `raise`,
+  `counter`, `tally`, `compare_and_set`, `now` and `wrap`. The runtime
+  gains:
+  - a counter module;
+  - `hird_clock`'s read;
+  - the dispatcher's guard;
+  - a check-only walk of a result against a tool's shapes, which `next`
+    uses.
+- A raised error ends the process that does not catch it. In a gen_server
+  callback the throw surfaces as `bad_return_value`. Under supervision this
+  is how fault injection works. A recoverable denial awaits a handling form.
+- A tool that declares several `Exn`s has no `err` wire shape yet. A
+  handler that raises therefore needs a tool that declares exactly one.
+- Handler crashes are not recorded, so a replay does not reproduce them. A
+  supervised actor absorbs the resulting divergence by restarting. In the
+  prototype, a fault injected as a crash replayed as a
+  `replay_divergence`, the supervisor restarted the worker, and the run
+  still exited 0. Faults are therefore injected by raising.
+- A program that checks can now fail in a live run with
+  `nested_dispatch`. Like any handler crash, that failure is not recorded.
+- The install cost is confined, not removed. `main`'s installs still start
+  one global scan per key on each replace and each restore. A `main` that
+  re-installs while its trees are up pays that scan every time.
+- Counters are signed 64-bit integers and wrap on overflow.
 
 ---
 
