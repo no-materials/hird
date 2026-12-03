@@ -24,7 +24,7 @@ use hird_ast::{
 };
 use hird_lex::Span;
 use hird_parse::SyntaxKind;
-use hird_types::{Effect, EffectRow, Label, Name, Type, handle_row, unify};
+use hird_types::{Effect, EffectRow, Label, Name, Type, builtin_effect_arity, handle_row, unify};
 
 use crate::checker::{Aborted, Checked, Checker};
 use crate::diag::{CheckCode, CheckDiagnostic};
@@ -321,8 +321,9 @@ impl Checker {
     /// effect at the correct arity and bind it to a function; a `Tool<Marker>`
     /// arm's handler is further checked against the tool's operation signature
     /// ([`Checker::check_tool_handler`]), and a non-tool marker is an error.
-    /// Non-tool effects keep the structural check — unknown effect, wrong
-    /// arity, and a non-function handler are the reported shapes. The block's
+    /// Any other built-in head is an error. User-declared effects keep the
+    /// structural check — unknown effect, wrong arity, and a non-function
+    /// handler are the reported shapes. The block's
     /// effect row is the body's effects minus the handled effects plus the
     /// handlers' own effects.
     fn infer_handle(&mut self, handle: &HandleBlock) -> Checked<Type> {
@@ -345,7 +346,7 @@ impl Checker {
         let mut handled = EffectRow::empty();
         let mut handler_effects = EffectRow::empty();
         for arm in handle.arms() {
-            let (effect, tool) = self.check_arm_effect(&arm);
+            let (effect, tool) = self.check_arm_effect(&arm, "a handle");
             if let Some(effect) = effect {
                 handled.insert(effect);
             }
@@ -399,7 +400,7 @@ impl Checker {
         // An extern's row was checked against its tool's when its arm was.
         let mut installed: Vec<(Type, Span)> = Vec::new();
         for arm in install.arms() {
-            let (_, tool) = self.check_arm_effect(&arm);
+            let (_, tool) = self.check_arm_effect(&arm, "an install");
             if let Some((handler_ty, span, is_extern)) =
                 self.check_arm_handler(&arm, tool, "an install")?
                 && !is_extern
@@ -431,11 +432,13 @@ impl Checker {
     }
 
     /// Elaborates a handle/install arm's effect head, recording it in the
-    /// handled-effects side table. A `Tool<Marker>` head additionally resolves
-    /// the marker to a declared tool — the second component, against whose
-    /// operation signature the arm's handler is checked — reporting C0033 when
-    /// the marker is not a declared tool.
-    fn check_arm_effect(&mut self, arm: &HandleArm) -> (Option<Effect>, Option<Name>) {
+    /// handled-effects side table. A built-in head other than `Tool` is
+    /// C0069: no handler runs for it. A `Tool<Marker>` head additionally
+    /// resolves the marker to a declared tool — the second component, against
+    /// whose operation signature the arm's handler is checked — reporting
+    /// C0033 when the marker is not a declared tool. `form` names the block
+    /// form in the C0069 message.
+    fn check_arm_effect(&mut self, arm: &HandleArm, form: &str) -> (Option<Effect>, Option<Name>) {
         let Some(effect_expr) = arm.effect() else {
             return (None, None);
         };
@@ -445,8 +448,21 @@ impl Checker {
         };
         self.handled_effects
             .push((NodeKey::of_node(arm.syntax()), effect.clone()));
+        let head = effect.head().as_str();
+        if head != "Tool" && builtin_effect_arity(head).is_some() {
+            let span = type_expr_span(&effect_expr, self.source_id);
+            let _ = self.error(
+                CheckCode::C0069,
+                span,
+                format!(
+                    "{form} arm cannot name `{head}`: it is built in, so no handler runs \
+                     for it and the effect still happens; an arm names a `Tool<…>` or a \
+                     user-declared effect"
+                ),
+            );
+        }
         let mut tool: Option<Name> = None;
-        if effect.head().as_str() == "Tool"
+        if head == "Tool"
             && let [marker] = effect.args()
         {
             match self.subst.resolve(marker) {

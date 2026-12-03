@@ -1,0 +1,8 @@
+---
+source: crates/hird-check/tests/inference.rs
+expression: "check_str(\"type alias LlmArgs = { prompt: String }\\n\\\n         tool Llm : LlmArgs → String\\n\\\n         fn mock_llm(a: LlmArgs) → String = \\\"m\\\"\\n\\\n         fn main() → () =\\n\\\n           handle { Install → \\\\u -> u } in\\n\\\n           install { Tool<Llm> → mock_llm } in\\n\\\n           ()\")"
+---
+llm : { prompt: String } → String ! {Tool<Llm>}
+main : () → ()
+mock_llm : { prompt: String } → String
+error[C0069] 139..146: a handle arm cannot name `Install`: it is built in, so no handler runs for it and the effect still happens; an arm names a `Tool<…>` or a user-declared effect

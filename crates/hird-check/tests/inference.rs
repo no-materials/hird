@@ -6,7 +6,8 @@
 use std::fmt::Write;
 
 use hird_ast::{AstNode, SourceFile};
-use hird_check::Severity;
+use hird_check::{CheckCode, Severity};
+use hird_types::BUILTIN_EFFECTS;
 
 /// Parses, checks, and renders `source` as resolved top-level bindings
 /// followed by diagnostics.
@@ -1201,6 +1202,79 @@ fn install_non_function_handler_rejected() {
     insta::assert_snapshot!(check_str(
         "effect Log\n\
          fn bad() -> Int ! {Install} = install { Log -> 42 } in 0"
+    ));
+}
+
+// ── arms over built-in heads ────────────────────────────────────
+//
+// Emitted code runs only `Tool<…>` arms. An arm over any other built-in head
+// is rejected: the effect would still happen, while `handle` dropped it from
+// the row. A user-declared head names no operation, so its arm stays legal.
+
+/// The diagnostic codes `source` reports, in order.
+fn codes(source: &str) -> Vec<CheckCode> {
+    let parsed = hird_parse::parse(source, 0);
+    assert!(parsed.is_ok(), "{source}: {:?}", parsed.diagnostics());
+    let file = SourceFile::cast(parsed.syntax().clone()).expect("root is a source file");
+    hird_check::check(&file, 0)
+        .diagnostics
+        .iter()
+        .map(|d| d.code)
+        .collect()
+}
+
+/// Every built-in head but `Tool` is C0069 in a `handle` arm and in an
+/// `install` arm, and nothing else; the same arms over a user head check.
+#[test]
+fn arm_over_a_builtin_head_rejected() {
+    let blocks = |effect: &str| {
+        [
+            format!("fn f(h: Int -> Int) -> Int = handle {{ {effect} -> h }} in 0"),
+            format!("fn f(h: Int -> Int) -> Int ! {{Install}} = install {{ {effect} -> h }} in 0"),
+        ]
+    };
+    let mut heads = 0;
+    for (head, arity) in BUILTIN_EFFECTS.iter().filter(|(head, _)| *head != "Tool") {
+        let effect = match arity {
+            0 => String::from(*head),
+            n => format!("{head}<{}>", vec!["Int"; *n].join(", ")),
+        };
+        for source in blocks(&effect) {
+            assert_eq!(codes(&source), [CheckCode::C0069], "{source}");
+        }
+        heads += 1;
+    }
+    assert!(heads >= 9, "only {heads} built-in heads tested");
+    for source in blocks("Log") {
+        assert_eq!(codes(&format!("effect Log\n{source}")), [], "{source}");
+    }
+}
+
+/// A `main` declared pure cannot hide an `install` behind a `handle` arm.
+#[test]
+fn handle_arm_over_install_rejected() {
+    insta::assert_snapshot!(check_str(
+        "type alias LlmArgs = { prompt: String }\n\
+         tool Llm : LlmArgs → String\n\
+         fn mock_llm(a: LlmArgs) → String = \"m\"\n\
+         fn main() → () =\n\
+           handle { Install → \\u -> u } in\n\
+           install { Tool<Llm> → mock_llm } in\n\
+           ()"
+    ));
+}
+
+/// An `Exn` arm would catch nothing at run time: the error still ends the
+/// process, so the arm is rejected in either form.
+#[test]
+fn arm_over_exn_rejected() {
+    insta::assert_snapshot!(check_str(
+        "type DeployError = Failed(String)\n\
+         tool Deploy : { env: String } → String ! {Exn<DeployError>}\n\
+         fn guarded() → String ! {Tool<Deploy>} =\n\
+           handle { Exn<DeployError> → \\e -> \"caught\" } in deploy({ env: \"prod\" })\n\
+         fn defaulted() → String ! {Tool<Deploy>, Exn<DeployError>, Install} =\n\
+           install { Exn<DeployError> → \\e -> \"caught\" } in deploy({ env: \"prod\" })"
     ));
 }
 

@@ -55,8 +55,9 @@ fn load(raw: String) → Config = match try_parse(raw) {
 }
 ```
 
-and an effect handler can intercept the `Exn` effect to mock, log, or recover
-it without changing the code under test.
+An effect handler cannot intercept the `Exn` effect: nothing at run time
+would catch the error, so a `handle` or `install` arm over `Exn<E>` is an
+error (C0069).
 
 A function whose row contains **no** `Exn` entry cannot produce a domain error.
 Barring bugs, resource exhaustion, and explicit crashes, it runs to

@@ -1,0 +1,10 @@
+---
+source: crates/hird-check/tests/inference.rs
+expression: "check_str(\"type DeployError = Failed(String)\\n\\\n         tool Deploy : { env: String } → String ! {Exn<DeployError>}\\n\\\n         fn guarded() → String ! {Tool<Deploy>} =\\n\\\n           handle { Exn<DeployError> → \\\\e -> \\\"caught\\\" } in deploy({ env: \\\"prod\\\" })\\n\\\n         fn defaulted() → String ! {Tool<Deploy>, Exn<DeployError>, Install} =\\n\\\n           install { Exn<DeployError> → \\\\e -> \\\"caught\\\" } in deploy({ env: \\\"prod\\\" })\")"
+---
+Failed : String → DeployError
+defaulted : () → String ! {Exn<DeployError>, Install, Tool<Deploy>}
+deploy : { env: String } → String ! {Exn<DeployError>, Tool<Deploy>}
+guarded : () → String ! {Tool<Deploy>}
+error[C0069] 147..164: a handle arm cannot name `Exn`: it is built in, so no handler runs for it and the effect still happens; an arm names a `Tool<…>` or a user-declared effect
+error[C0069] 294..311: an install arm cannot name `Exn`: it is built in, so no handler runs for it and the effect still happens; an arm names a `Tool<…>` or a user-declared effect

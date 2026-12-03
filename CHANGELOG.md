@@ -75,6 +75,15 @@ schedule and is not covered by these entries.
 
 ### Fixed
 
+- **An arm can no longer drop a built-in effect from the row.** A
+  `handle` arm could name any effect head, and the block subtracted it
+  from the body's row. Emitted code runs only `Tool<…>` arms, so an arm
+  over `Install`, `Clock`, `Spawn`, `Send` or `Exn<E>` changed nothing at
+  run time: the effect still happened, and a `main` declared pure could
+  install, spawn, send, or raise an error that no one caught. An arm over
+  a built-in head other than `Tool`, in `handle` or `install`, is now
+  C0069. An arm over a user-declared effect still checks.
+
 - **A replay no longer turns live when its cursor dies.** If the replay
   cursor died mid-run, killed or crashing, every later tool call of a
   `--replay` run went to its live handler: the replay started calling

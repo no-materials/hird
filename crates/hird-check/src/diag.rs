@@ -206,6 +206,10 @@ pub enum CheckCode {
     C0067,
     /// An extern's `Exn<…>` is not in the declared row of the tool it handles.
     C0068,
+    /// A `handle` or `install` arm names a built-in head other than `Tool`
+    /// (`Clock`, `Send`, `Exn`, …): no emitted code runs the arm, so the
+    /// effect still happens.
+    C0069,
 }
 
 /// A secondary source location attached to a diagnostic.

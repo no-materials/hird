@@ -409,6 +409,12 @@ Declare logging as a tool (`Tool<Log>`): bare effects have no
 compiler-known operation in v0.1, so a bare-effect arm type-checks and
 threads but is never invoked by emitted code.
 
+An arm names a `Tool<…>` or a user-declared effect. Any other built-in
+head (`Clock`, `Install`, `Supervise`, `Stand`, `Spawn`, `Send`, `Await`,
+`Schedule`, `Exn`) is an error (C0069): no handler runs for it, so the
+effect would still happen while the arm dropped it from the row. An
+`Exn<E>` arm would catch nothing.
+
 ---
 
 ## Install Blocks (registry defaults)
@@ -426,7 +432,7 @@ never cross `spawn`, so this is how spawned actors' tool calls resolve.
 Use for: supplying deployment/demo handlers, test-harness mocks for actors.
 
 - Arms are `handle`'s: same grammar, same checking (including tool operation
-  signatures).
+  signatures, and C0069 for a built-in head other than `Tool`).
 - Installed handlers must be pure — their effect row closed and empty; they
   run later, in arbitrary processes. An extern may carry the one `Exn` its
   tool declares.
@@ -499,7 +505,8 @@ others are the shape the discipline takes for user-declared capabilities.
 ## Errors vs Crashes
 
 - **Domain errors**: `Exn<ParseError>`, `Exn<HttpError>` — values in effect rows.
-  Handled with pattern matching or effect handlers. Do not kill the process.
+  Handled with pattern matching; no `handle` arm catches one (C0069). Do
+  not kill the process.
 - **Crashes**: `crash!("msg")` (alias `panic!`) — divergent, reaches
   supervisor. For truly unrecoverable situations. Cannot be caught in normal
   code. Typed `∀a. (String) → a`, so it fits any result position; not an
@@ -528,7 +535,8 @@ others are the shape the discipline takes for user-declared capabilities.
   duration type or literal.
 - **Tool arms**: `Tool<X>` requires `X` to be a declared tool (C0033); the
   handler must match the tool's operation signature (C0034); `install`
-  handlers must be pure — closed empty row (C0051).
+  handlers must be pure — closed empty row (C0051). An arm over any other
+  built-in head (`Clock`, `Send`, `Exn`, …) is C0069.
 - **Externs are tool handlers only**: bind every extern
   (`= "module":"function"`, C0064) to a module an `extern module` in the
   same file declares (C0065); never call or pass one (C0066). Its row is at

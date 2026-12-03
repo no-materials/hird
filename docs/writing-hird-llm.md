@@ -209,6 +209,7 @@ against a draft with five typical mistakes and pins it as a test.
 | `Tool<X>` arm where `X` is not a declared tool | C0033 |
 | Handler whose type does not match the tool's signature | C0034 (non-function handler: C0031) |
 | Effectful handler in an `install` block | C0051 — installed handlers must be pure |
+| A `handle` or `install` arm over `Clock`, `Send`, `Exn<E>`, or another built-in head but `Tool` | C0069 — no handler runs for it; arms name a `Tool<…>` or a user-declared effect |
 | An extern without `= "module":"function"`, or with a function name that is not a plain atom | C0064 |
 | A binding to a module no `extern module` in the file declares, or a bad `extern module` path | C0065 — a relative `.erl` path whose file name is a plain, non-`hird_` module |
 | Calling an extern, binding it with `let`, or passing it to a function | C0066 — install it as a tool's handler instead |
