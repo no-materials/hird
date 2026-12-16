@@ -1,0 +1,45 @@
+// Each worker starts at page 1. The counter belongs to the install, so
+// the fault schedule survives the worker's restarts.
+module Faults
+
+type alias FetchArgs = { page: Int }
+type FetchError = Fault(Int)
+tool Fetch : FetchArgs → Int ! {Exn<FetchError>}
+
+fn mock(a: FetchArgs) → Int = a.page + 1
+
+fn injected(calls: Counter, next: FetchArgs → Int, a: FetchArgs)
+  → Int ! {Tally, Exn<FetchError>} =
+  let n = tally(calls, 1) in
+  if n == 2 || n == 4 || n == 6 then raise(Fault(n)) else next(a)
+
+actor Worker {
+  state: { clock: Clock, page: Int },
+  message: Work = | ReadPage,
+
+  init: fn(clock: Clock) ! {Schedule<Work>} =
+    schedule(clock, self(), ReadPage, 50);
+    { clock: clock, page: 1 },
+
+  handle ReadPage, st ! {Tool<Fetch>, Exn<FetchError>, Schedule<Work>} =
+    let next_page = fetch({ page: st.page }) in
+    schedule(st.clock, self(), ReadPage, 50);
+    Continue({ page: next_page, ..st }),
+} ! {Schedule<Work>, Tool<Fetch>, Exn<FetchError>}
+
+supervisor FetchSup {
+  strategy: one_for_one,
+  intensity: 2,
+  period: 60,
+  children: [
+    { id: worker, actor: Worker, start_args: clock(), restart: permanent },
+  ]
+}
+
+// The third fault exhausts the two restarts and ends the standing run.
+pub fn run(calls: Counter) → () ! {Install, Supervise, Stand} =
+  install { Tool<Fetch> → wrap(mock, λnext a → injected(calls, next, a)) } in
+  supervise(FetchSup);
+  stand()
+
+fn main() → () ! {Counter, Install, Supervise, Stand} = run(counter())

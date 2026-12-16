@@ -1,0 +1,51 @@
+// Run the same task against a mock and an Erlang stand-in. Each install
+// captures its own counter, shared by the model and usage handlers.
+module Meter
+
+extern module "model.erl"
+
+type alias Prompt = { prompt: String }
+type alias Completion = { text: String, tokens: Int }
+type ModelError = Unavailable
+
+tool Llm : Prompt → Completion ! {Exn<ModelError>}
+tool Usage : { backend: String } → Int
+
+fn mock(a: Prompt) → Completion = { text: a.prompt, tokens: 2 }
+
+extern fn erl_llm(a: Prompt) → Completion ! {Exn<ModelError>} = "model":"complete"
+
+// A generic result would let us count calls only. Completion exposes the
+// actual token count. The row tail accepts both implementations.
+fn metered(spent: Counter, next: Prompt → Completion ! {r}, a: Prompt)
+  → Completion ! {Tally, r} =
+  let out = next(a) in
+  let _ = tally(spent, out.tokens) in out
+
+actor Agent {
+  state: String,
+  message: AgentMsg = | Run(ReplyTo<Int>),
+
+  init: fn(backend: String) ! {} = backend,
+
+  handle Run(to), backend ! {Tool<Llm>, Exn<ModelError>, Tool<Usage>, Send<Int>} =
+    let first = llm({ prompt: "Summarize the patch" }) in
+    let _ = llm({ prompt: "Review: " ++ first.text }) in
+    reply(to, usage({ backend: backend }));
+    Stop,
+} ! {Tool<Llm>, Exn<ModelError>, Tool<Usage>, Send<Int>}
+
+fn run(backend: String) → () ! {Spawn<AgentMsg>, Send<AgentMsg>, Await<Int>} =
+  let _ = request(spawn(Agent, backend), Run) in ()
+
+fn main() → () ! {Counter, Install, Spawn<AgentMsg>, Send<AgentMsg>, Await<Int>} =
+  let staging = counter() in
+  let production = counter() in
+  install {
+    Tool<Llm> → wrap(mock, λnext a → metered(staging, next, a)),
+    Tool<Usage> → λa → tally(staging, 0),
+  } in run("mock");
+  install {
+    Tool<Llm> → wrap(erl_llm, λnext a → metered(production, next, a)),
+    Tool<Usage> → λa → tally(production, 0),
+  } in run("extern")

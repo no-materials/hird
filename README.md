@@ -196,6 +196,10 @@ stream guarantees and what it does not;
 [`docs/tool-effects.md`](docs/tool-effects.md) is the normative format
 and replay specification.
 
+The [tool handler examples](demo/interception/) show how to meter tokens
+over a mock and an Erlang implementation, deny calls over budget,
+rate-limit deployments, and replay a supervised worker's failures.
+
 ## LLM tooling (MCP)
 
 [![hird-mcp on Glama](https://glama.ai/mcp/servers/no-materials/hird/badges/score.svg)](https://glama.ai/mcp/servers/no-materials/hird)

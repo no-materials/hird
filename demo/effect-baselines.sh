@@ -19,6 +19,7 @@ programs=(
   "counter_demo  demo/counter_demo.hird"
   "heartbeat     demo/heartbeat.hird"
   "agent_fleet   demo/agent_fleet"
+  "interception  demo/interception"
 )
 
 status=0

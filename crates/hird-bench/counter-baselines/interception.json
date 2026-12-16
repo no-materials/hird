@@ -1,0 +1,15 @@
+{
+  "cst_nodes": 458,
+  "effect_row_merges": 114,
+  "emulator_boots": 0,
+  "erl_bytes": 0,
+  "exhaustiveness_rows": 16,
+  "exhaustiveness_witnesses": 0,
+  "modules": 4,
+  "modules_compiled": 0,
+  "modules_reused": 0,
+  "subst_slots": 38,
+  "tokens": 1261,
+  "typed_nodes": 347,
+  "unify_calls": 292
+}

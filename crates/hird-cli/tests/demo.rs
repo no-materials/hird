@@ -1,7 +1,7 @@
 // Copyright 2026 the Hird Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
-//! End-to-end coverage of the supervised agent planner demo
+//! End-to-end coverage of the handler examples and supervised agent planner
 //! (`demo/agent_planner.hird`): check, build, run, and effect graph, plus
 //! the dry-run test harness — the demo with mock handlers installed in
 //! place of the demo set — verified against the audit stream on stdout,
@@ -705,6 +705,7 @@ fn committed_demo_baselines_are_current() {
         ("counter_demo", "counter_demo.hird"),
         ("heartbeat", "heartbeat.hird"),
         ("agent_fleet", "agent_fleet"),
+        ("interception", "interception"),
     ] {
         let baseline = demo.join("effect-baselines").join(format!("{name}.json"));
         let output = hird(&[
@@ -718,6 +719,193 @@ fn committed_demo_baselines_are_current() {
             "baseline `{name}` drifted; run demo/effect-baselines.sh update\nstdout: {}\nstderr: {}",
             stdout(&output),
             stderr(&output)
+        );
+    }
+}
+
+/// Each interceptor is a standalone entry point.
+fn interceptor(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../demo/interception")
+        .join(format!("{name}.hird"))
+}
+
+/// Compare every audit field except wall time before inspecting the calls.
+fn replayed_calls(live: &str, replay: &str) -> Vec<serde_json::Value> {
+    assert_eq!(
+        strip_timestamps(live),
+        strip_timestamps(replay),
+        "replay changed the audit stream"
+    );
+    live.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+/// Record and replay a finite demo, including any uncaught domain error.
+fn record_interceptor(name: &str, error: Option<&str>) -> Vec<serde_json::Value> {
+    let dir = scratch(name);
+    let source = interceptor(name);
+    let out = dir.join("out");
+    let log = dir.join("live.jsonl");
+    let run = |mode| {
+        let output = hird(&[
+            "run",
+            source.to_str().unwrap(),
+            "-o",
+            out.to_str().unwrap(),
+            mode,
+            log.to_str().unwrap(),
+        ]);
+        let err = stderr(&output);
+        assert_eq!(output.status.success(), error.is_none(), "{name}: {err}");
+        if let Some(reason) = error {
+            assert!(err.contains(reason), "{name}: {err}");
+        }
+        stdout(&output)
+    };
+    run("--audit-file");
+    let live = fs::read_to_string(&log).unwrap();
+    replayed_calls(&live, &run("--replay"))
+}
+
+#[test]
+fn meter_totals_reply_tokens_for_each_backend() {
+    if !erlang_available() {
+        return;
+    }
+    let records = record_interceptor("meter", None);
+    assert_eq!(records.len(), 6);
+    for (calls, (backend, first, second)) in records
+        .chunks_exact(3)
+        .zip([("mock", 2, 2), ("extern", 7, 3)])
+    {
+        for (call, tokens) in calls.iter().zip([first, second]) {
+            assert_eq!(call["tool"], "Llm");
+            assert_eq!(call["result"]["ok"]["tokens"], tokens);
+        }
+        assert_eq!(calls[2]["tool"], "Usage");
+        assert_eq!(calls[2]["args"]["backend"], backend);
+        assert_eq!(calls[2]["result"]["ok"], first + second);
+    }
+}
+
+#[test]
+fn budget_denies_the_first_call_over_the_limit() {
+    if !erlang_available() {
+        return;
+    }
+    let records = record_interceptor("budget", Some("{hird_exn,{denied,3}}"));
+    assert_eq!(records.len(), 3);
+    assert!(records.iter().all(|r| r["tool"] == "Lookup"), "{records:?}");
+    assert_eq!(records[0]["result"]["ok"], "value for team");
+    assert_eq!(records[1]["result"]["ok"], "value for project");
+    assert_eq!(
+        records[2]["result"]["err"],
+        serde_json::json!({"ctor":"Denied","args":[3]})
+    );
+}
+
+#[test]
+fn rate_limiter_replays_the_recorded_gap() {
+    if !erlang_available() {
+        return;
+    }
+    let records = record_interceptor("rate_limit", Some("{hird_exn,{too_soon,"));
+    assert_eq!(records.len(), 2);
+    assert!(records.iter().all(|r| r["tool"] == "Deploy"), "{records:?}");
+    assert_eq!(records[0]["result"]["ok"], "deployed api");
+    let error = &records[1]["result"]["err"];
+    assert_eq!(error["ctor"], "TooSoon");
+    assert!(error["args"][0].as_i64().unwrap() < 60_000, "{error}");
+}
+
+/// Capture OTP's structured supervisor reports before formatting. The
+/// supervisor can absorb a replay divergence just like an injected fault,
+/// so compare the exact reasons and count distinct worker processes.
+#[test]
+fn injected_faults_exhaust_the_same_restart_budget_on_replay() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("interception_faults");
+    let build = hird(&[
+        "build",
+        interceptor("faults").to_str().unwrap(),
+        "-o",
+        dir.join("out").to_str().unwrap(),
+    ]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    for mode in ["live", "replay"] {
+        let result = Command::new("erl")
+            .current_dir(&dir)
+            .args([
+                "-noshell",
+                "-pa",
+                "out",
+                "-mode_name",
+                mode,
+                "-eval",
+                r#"
+                process_flag(trap_exit, true),
+                {ok, _} = timer:apply_after(30000, erlang, halt, [2]),
+                Table = hird_faults:hird_tools@(),
+                {ok, [[Mode]]} = init:get_argument(mode_name),
+                {ok, _} = hird_audit:start_link([{sink, {file, Mode ++ ".jsonl"}}, {tools, Table}]),
+                Expected = case Mode of
+                    "live" -> 6;
+                    "replay" ->
+                        {ok, _} = hird_replay:start_link("live.jsonl", [Table]),
+                        0
+                end,
+                {ok, {#{intensity := 2, period := 60}, _}} = hird_fetch_sup:init([]),
+                Watch = fun
+                    (#{msg := {report, #{label := {supervisor, Event}, report := R}}}, P)
+                            when Event =:= child_terminated; Event =:= shutdown ->
+                        Worker = proplists:get_value(pid, proplists:get_value(offender, R)),
+                        P ! {report, Event, Worker, proplists:get_value(reason, R)},
+                        ignore;
+                    (_, _) -> ignore
+                end,
+                ok = logger:add_primary_filter(watch, {Watch, self()}),
+                Calls = hird_counter_rt:new(),
+                {'EXIT', {{supervisor_down, _, shutdown}, _}} = (catch hird_faults:run(Calls, #{})),
+                ok = hird_audit:sync(),
+                Expected = hird_counter_rt:tally(Calls, 0),
+                Reports = fun Read() ->
+                    receive {report, Event, Pid, Reason} -> [{Event, Pid, Reason} | Read()]
+                    after 0 -> []
+                    end
+                end,
+                [{child_terminated, A, {bad_return_value, {hird_exn, {fault, 2}}}},
+                 {child_terminated, B, {bad_return_value, {hird_exn, {fault, 4}}}},
+                 {child_terminated, C, {bad_return_value, {hird_exn, {fault, 6}}}},
+                 {shutdown, C, reached_max_restart_intensity}] = Reports(),
+                3 = length(lists:usort([A, B, C])),
+                case Mode of "replay" -> ok = hird_replay:finish(); "live" -> ok end,
+                halt(0)."#,
+            ])
+            .output()
+            .unwrap();
+        let reports = format!("{} {}", stdout(&result), stderr(&result));
+        assert!(result.status.success(), "{mode}: {reports}");
+        assert!(!reports.contains("replay_divergence"), "{mode}: {reports}");
+    }
+    let live = fs::read_to_string(dir.join("live.jsonl")).unwrap();
+    let replay = fs::read_to_string(dir.join("replay.jsonl")).unwrap();
+    let calls = replayed_calls(&live, &replay);
+    assert_eq!(calls.len(), 6);
+    for (pair, n) in calls.chunks_exact(2).zip([2, 4, 6]) {
+        for call in pair {
+            assert_eq!(call["tool"], "Fetch");
+            assert_eq!(call["caller"], "Worker.handle_msg/ReadPage@FetchSup/worker");
+        }
+        assert_eq!(pair[0]["args"]["page"], 1);
+        assert_eq!(pair[0]["result"]["ok"], 2);
+        assert_eq!(pair[1]["args"]["page"], 2);
+        assert_eq!(
+            pair[1]["result"]["err"],
+            serde_json::json!({"ctor":"Fault","args":[n]})
         );
     }
 }

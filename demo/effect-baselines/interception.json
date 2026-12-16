@@ -1,0 +1,1567 @@
+{
+  "schema_version": 1,
+  "modules": {
+    "Budget": {
+      "schema_version": 1,
+      "module": "Budget",
+      "actors": [],
+      "supervisors": [],
+      "tools": [
+        {
+          "name": "Lookup",
+          "line": 6,
+          "params": [],
+          "input": {
+            "display": "{ key: String }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "key": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<LookupError>}",
+            "effects": [
+              {
+                "display": "Exn<LookupError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "LookupError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "LookupError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "functions": [
+        {
+          "name": "mock",
+          "line": 8,
+          "params": [
+            {
+              "name": "a",
+              "type": {
+                "display": "{ key: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "key": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        },
+        {
+          "name": "limited",
+          "line": 10,
+          "params": [
+            {
+              "name": "calls",
+              "type": {
+                "display": "Counter",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Counter",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "limit",
+              "type": {
+                "display": "Int",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "next",
+              "type": {
+                "display": "{ key: String } → String",
+                "structure": {
+                  "kind": "Fn",
+                  "params": [
+                    {
+                      "kind": "Record",
+                      "fields": {
+                        "key": {
+                          "kind": "Con",
+                          "name": "String",
+                          "args": []
+                        }
+                      }
+                    }
+                  ],
+                  "result": {
+                    "kind": "Con",
+                    "name": "String",
+                    "args": []
+                  },
+                  "effects": {
+                    "display": "{}",
+                    "effects": [],
+                    "open": false
+                  }
+                }
+              }
+            },
+            {
+              "name": "a",
+              "type": {
+                "display": "{ key: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "key": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<LookupError>, Tally}",
+            "effects": [
+              {
+                "display": "Exn<LookupError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "LookupError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "LookupError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tally",
+                "head": "Tally",
+                "args": []
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "main",
+          "line": 15,
+          "params": [],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Counter, Exn<LookupError>}",
+            "effects": [
+              {
+                "display": "Counter",
+                "head": "Counter",
+                "args": []
+              },
+              {
+                "display": "Exn<LookupError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "LookupError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "LookupError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ]
+    },
+    "Faults": {
+      "schema_version": 1,
+      "module": "Faults",
+      "actors": [
+        {
+          "name": "Worker",
+          "line": 16,
+          "state": {
+            "display": "{ clock: Clock, page: Int }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "clock": {
+                  "kind": "Con",
+                  "name": "Clock",
+                  "args": []
+                },
+                "page": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            }
+          },
+          "message": {
+            "name": "Work",
+            "constructors": [
+              {
+                "name": "ReadPage",
+                "fields": []
+              }
+            ]
+          },
+          "init": {
+            "params": [
+              {
+                "name": "clock",
+                "type": {
+                  "display": "Clock",
+                  "structure": {
+                    "kind": "Con",
+                    "name": "Clock",
+                    "args": []
+                  }
+                }
+              }
+            ],
+            "effects": {
+              "display": "{Schedule<Work>}",
+              "effects": [
+                {
+                  "display": "Schedule<Work>",
+                  "head": "Schedule",
+                  "args": [
+                    {
+                      "display": "Work",
+                      "structure": {
+                        "kind": "Con",
+                        "name": "Work",
+                        "args": []
+                      }
+                    }
+                  ]
+                }
+              ],
+              "open": false
+            }
+          },
+          "handlers": [
+            {
+              "message": "ReadPage",
+              "effects": {
+                "display": "{Exn<FetchError>, Schedule<Work>, Tool<Fetch>}",
+                "effects": [
+                  {
+                    "display": "Exn<FetchError>",
+                    "head": "Exn",
+                    "args": [
+                      {
+                        "display": "FetchError",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "FetchError",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Schedule<Work>",
+                    "head": "Schedule",
+                    "args": [
+                      {
+                        "display": "Work",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Work",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Tool<Fetch>",
+                    "head": "Tool",
+                    "args": [
+                      {
+                        "display": "Fetch",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Fetch",
+                          "args": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "open": false
+              }
+            }
+          ],
+          "effects": {
+            "display": "{Exn<FetchError>, Schedule<Work>, Tool<Fetch>}",
+            "effects": [
+              {
+                "display": "Exn<FetchError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "FetchError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "FetchError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Schedule<Work>",
+                "head": "Schedule",
+                "args": [
+                  {
+                    "display": "Work",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Work",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<Fetch>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "Fetch",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Fetch",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "supervisors": [
+        {
+          "name": "FetchSup",
+          "line": 30,
+          "strategy": "one_for_one",
+          "intensity": 2,
+          "period": 60,
+          "children": [
+            {
+              "id": "worker",
+              "actor": "Worker",
+              "restart": "permanent"
+            }
+          ],
+          "effects": {
+            "display": "{Clock, Exn<FetchError>, Schedule<Work>, Tool<Fetch>}",
+            "effects": [
+              {
+                "display": "Clock",
+                "head": "Clock",
+                "args": []
+              },
+              {
+                "display": "Exn<FetchError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "FetchError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "FetchError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Schedule<Work>",
+                "head": "Schedule",
+                "args": [
+                  {
+                    "display": "Work",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Work",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<Fetch>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "Fetch",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Fetch",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "tools": [
+        {
+          "name": "Fetch",
+          "line": 7,
+          "params": [],
+          "input": {
+            "display": "{ page: Int }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "page": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "Int",
+            "structure": {
+              "kind": "Con",
+              "name": "Int",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<FetchError>}",
+            "effects": [
+              {
+                "display": "Exn<FetchError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "FetchError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "FetchError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "functions": [
+        {
+          "name": "mock",
+          "line": 9,
+          "params": [
+            {
+              "name": "a",
+              "type": {
+                "display": "{ page: Int }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "page": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "Int",
+            "structure": {
+              "kind": "Con",
+              "name": "Int",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        },
+        {
+          "name": "injected",
+          "line": 11,
+          "params": [
+            {
+              "name": "calls",
+              "type": {
+                "display": "Counter",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Counter",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "next",
+              "type": {
+                "display": "{ page: Int } → Int",
+                "structure": {
+                  "kind": "Fn",
+                  "params": [
+                    {
+                      "kind": "Record",
+                      "fields": {
+                        "page": {
+                          "kind": "Con",
+                          "name": "Int",
+                          "args": []
+                        }
+                      }
+                    }
+                  ],
+                  "result": {
+                    "kind": "Con",
+                    "name": "Int",
+                    "args": []
+                  },
+                  "effects": {
+                    "display": "{}",
+                    "effects": [],
+                    "open": false
+                  }
+                }
+              }
+            },
+            {
+              "name": "a",
+              "type": {
+                "display": "{ page: Int }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "page": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "Int",
+            "structure": {
+              "kind": "Con",
+              "name": "Int",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<FetchError>, Tally}",
+            "effects": [
+              {
+                "display": "Exn<FetchError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "FetchError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "FetchError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tally",
+                "head": "Tally",
+                "args": []
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "run",
+          "line": 40,
+          "params": [
+            {
+              "name": "calls",
+              "type": {
+                "display": "Counter",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Counter",
+                  "args": []
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Install, Stand, Supervise}",
+            "effects": [
+              {
+                "display": "Install",
+                "head": "Install",
+                "args": []
+              },
+              {
+                "display": "Stand",
+                "head": "Stand",
+                "args": []
+              },
+              {
+                "display": "Supervise",
+                "head": "Supervise",
+                "args": []
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "main",
+          "line": 45,
+          "params": [],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Counter, Install, Stand, Supervise}",
+            "effects": [
+              {
+                "display": "Counter",
+                "head": "Counter",
+                "args": []
+              },
+              {
+                "display": "Install",
+                "head": "Install",
+                "args": []
+              },
+              {
+                "display": "Stand",
+                "head": "Stand",
+                "args": []
+              },
+              {
+                "display": "Supervise",
+                "head": "Supervise",
+                "args": []
+              }
+            ],
+            "open": false
+          }
+        }
+      ]
+    },
+    "Meter": {
+      "schema_version": 1,
+      "module": "Meter",
+      "actors": [
+        {
+          "name": "Agent",
+          "line": 25,
+          "state": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "message": {
+            "name": "AgentMsg",
+            "constructors": [
+              {
+                "name": "Run",
+                "fields": [
+                  {
+                    "display": "ReplyTo<Int>",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "ReplyTo",
+                      "args": [
+                        {
+                          "kind": "Con",
+                          "name": "Int",
+                          "args": []
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "init": {
+            "params": [
+              {
+                "name": "backend",
+                "type": {
+                  "display": "String",
+                  "structure": {
+                    "kind": "Con",
+                    "name": "String",
+                    "args": []
+                  }
+                }
+              }
+            ],
+            "effects": {
+              "display": "{}",
+              "effects": [],
+              "open": false
+            }
+          },
+          "handlers": [
+            {
+              "message": "Run",
+              "effects": {
+                "display": "{Exn<ModelError>, Send<Int>, Tool<Llm>, Tool<Usage>}",
+                "effects": [
+                  {
+                    "display": "Exn<ModelError>",
+                    "head": "Exn",
+                    "args": [
+                      {
+                        "display": "ModelError",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "ModelError",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Send<Int>",
+                    "head": "Send",
+                    "args": [
+                      {
+                        "display": "Int",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Int",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Tool<Llm>",
+                    "head": "Tool",
+                    "args": [
+                      {
+                        "display": "Llm",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Llm",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Tool<Usage>",
+                    "head": "Tool",
+                    "args": [
+                      {
+                        "display": "Usage",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Usage",
+                          "args": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "open": false
+              }
+            }
+          ],
+          "effects": {
+            "display": "{Exn<ModelError>, Send<Int>, Tool<Llm>, Tool<Usage>}",
+            "effects": [
+              {
+                "display": "Exn<ModelError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "ModelError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "ModelError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<Int>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Int",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<Llm>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "Llm",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Llm",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<Usage>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "Usage",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Usage",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "supervisors": [],
+      "tools": [
+        {
+          "name": "Llm",
+          "line": 11,
+          "params": [],
+          "input": {
+            "display": "{ prompt: String }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "prompt": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "{ text: String, tokens: Int }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "text": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                },
+                "tokens": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            }
+          },
+          "effects": {
+            "display": "{Exn<ModelError>}",
+            "effects": [
+              {
+                "display": "Exn<ModelError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "ModelError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "ModelError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "Usage",
+          "line": 12,
+          "params": [],
+          "input": {
+            "display": "{ backend: String }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "backend": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "Int",
+            "structure": {
+              "kind": "Con",
+              "name": "Int",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        }
+      ],
+      "functions": [
+        {
+          "name": "mock",
+          "line": 14,
+          "params": [
+            {
+              "name": "a",
+              "type": {
+                "display": "{ prompt: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "prompt": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "{ text: String, tokens: Int }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "text": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                },
+                "tokens": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        },
+        {
+          "name": "metered",
+          "line": 20,
+          "params": [
+            {
+              "name": "spent",
+              "type": {
+                "display": "Counter",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Counter",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "next",
+              "type": {
+                "display": "{ prompt: String } → { text: String, tokens: Int } ! {r}",
+                "structure": {
+                  "kind": "Fn",
+                  "params": [
+                    {
+                      "kind": "Record",
+                      "fields": {
+                        "prompt": {
+                          "kind": "Con",
+                          "name": "String",
+                          "args": []
+                        }
+                      }
+                    }
+                  ],
+                  "result": {
+                    "kind": "Record",
+                    "fields": {
+                      "text": {
+                        "kind": "Con",
+                        "name": "String",
+                        "args": []
+                      },
+                      "tokens": {
+                        "kind": "Con",
+                        "name": "Int",
+                        "args": []
+                      }
+                    }
+                  },
+                  "effects": {
+                    "display": "{r}",
+                    "effects": [],
+                    "open": true
+                  }
+                }
+              }
+            },
+            {
+              "name": "a",
+              "type": {
+                "display": "{ prompt: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "prompt": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "{ text: String, tokens: Int }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "text": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                },
+                "tokens": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            }
+          },
+          "effects": {
+            "display": "{Tally | r}",
+            "effects": [
+              {
+                "display": "Tally",
+                "head": "Tally",
+                "args": []
+              }
+            ],
+            "open": true
+          }
+        },
+        {
+          "name": "run",
+          "line": 38,
+          "params": [
+            {
+              "name": "backend",
+              "type": {
+                "display": "String",
+                "structure": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Await<Int>, Send<AgentMsg>, Spawn<AgentMsg>}",
+            "effects": [
+              {
+                "display": "Await<Int>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "Int",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<AgentMsg>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "AgentMsg",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "AgentMsg",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<AgentMsg>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "AgentMsg",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "AgentMsg",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "main",
+          "line": 41,
+          "params": [],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Await<Int>, Counter, Install, Send<AgentMsg>, Spawn<AgentMsg>}",
+            "effects": [
+              {
+                "display": "Await<Int>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "Int",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Counter",
+                "head": "Counter",
+                "args": []
+              },
+              {
+                "display": "Install",
+                "head": "Install",
+                "args": []
+              },
+              {
+                "display": "Send<AgentMsg>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "AgentMsg",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "AgentMsg",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<AgentMsg>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "AgentMsg",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "AgentMsg",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ]
+    },
+    "RateLimit": {
+      "schema_version": 1,
+      "module": "RateLimit",
+      "actors": [],
+      "supervisors": [],
+      "tools": [
+        {
+          "name": "Deploy",
+          "line": 6,
+          "params": [],
+          "input": {
+            "display": "{ service: String }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "service": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<DeployError>}",
+            "effects": [
+              {
+                "display": "Exn<DeployError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "DeployError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "DeployError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "functions": [
+        {
+          "name": "mock",
+          "line": 8,
+          "params": [
+            {
+              "name": "a",
+              "type": {
+                "display": "{ service: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "service": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        },
+        {
+          "name": "spaced",
+          "line": 10,
+          "params": [
+            {
+              "name": "clock",
+              "type": {
+                "display": "Clock",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Clock",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "last",
+              "type": {
+                "display": "Counter",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Counter",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "next",
+              "type": {
+                "display": "{ service: String } → String",
+                "structure": {
+                  "kind": "Fn",
+                  "params": [
+                    {
+                      "kind": "Record",
+                      "fields": {
+                        "service": {
+                          "kind": "Con",
+                          "name": "String",
+                          "args": []
+                        }
+                      }
+                    }
+                  ],
+                  "result": {
+                    "kind": "Con",
+                    "name": "String",
+                    "args": []
+                  },
+                  "effects": {
+                    "display": "{}",
+                    "effects": [],
+                    "open": false
+                  }
+                }
+              }
+            },
+            {
+              "name": "a",
+              "type": {
+                "display": "{ service: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "service": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<DeployError>, Now, Tally}",
+            "effects": [
+              {
+                "display": "Exn<DeployError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "DeployError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "DeployError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Now",
+                "head": "Now",
+                "args": []
+              },
+              {
+                "display": "Tally",
+                "head": "Tally",
+                "args": []
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "main",
+          "line": 19,
+          "params": [],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Clock, Counter, Exn<DeployError>}",
+            "effects": [
+              {
+                "display": "Clock",
+                "head": "Clock",
+                "args": []
+              },
+              {
+                "display": "Counter",
+                "head": "Counter",
+                "args": []
+              },
+              {
+                "display": "Exn<DeployError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "DeployError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "DeployError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ]
+    }
+  }
+}

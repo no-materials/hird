@@ -1,0 +1,24 @@
+// Admit one deployment per minute. A rejected call leaves the slot alone.
+module RateLimit
+
+type alias DeployArgs = { service: String }
+type DeployError = TooSoon(Int) | SlotTaken
+tool Deploy : DeployArgs → String ! {Exn<DeployError>}
+
+fn mock(a: DeployArgs) → String = "deployed " ++ a.service
+
+fn spaced(clock: Clock, last: Counter, next: DeployArgs → String, a: DeployArgs)
+  → String ! {Now, Tally, Exn<DeployError>} =
+  let time = now(clock) in
+  let previous = tally(last, 0) in
+  let gap = time - previous in
+  if gap < 60000 then raise(TooSoon(gap))
+  else if compare_and_set(last, previous, time) then next(a)
+  else raise(SlotTaken)
+
+fn main() → () ! {Clock, Counter, Exn<DeployError>} =
+  let clock = clock() in
+  let last = counter() in
+  handle { Tool<Deploy> → wrap(mock, λnext a → spaced(clock, last, next, a)) } in
+  let _ = deploy({ service: "api" }) in
+  let _ = deploy({ service: "worker" }) in ()

@@ -1,0 +1,20 @@
+// Two lookups fit the budget. The third is recorded as Denied(3).
+module Budget
+
+type alias Query = { key: String }
+type LookupError = Denied(Int)
+tool Lookup : Query → String ! {Exn<LookupError>}
+
+fn mock(a: Query) → String = "value for " ++ a.key
+
+fn limited(calls: Counter, limit: Int, next: Query → String, a: Query)
+  → String ! {Tally, Exn<LookupError>} =
+  let attempt = tally(calls, 1) in
+  if attempt > limit then raise(Denied(attempt)) else next(a)
+
+fn main() → () ! {Counter, Exn<LookupError>} =
+  let calls = counter() in
+  handle { Tool<Lookup> → wrap(mock, λnext a → limited(calls, 2, next, a)) } in
+  let _ = lookup({ key: "team" }) in
+  let _ = lookup({ key: "project" }) in
+  let _ = lookup({ key: "owner" }) in ()
