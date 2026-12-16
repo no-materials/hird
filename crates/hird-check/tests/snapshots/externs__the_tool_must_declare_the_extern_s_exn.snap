@@ -9,5 +9,5 @@ plain : { path: String } → String ! {Tool<Plain>}
 raises : { path: String } → String ! {Exn<Missing>}
 raises_other : { path: String } → String ! {Exn<Other>}
 read_file : { path: String } → String ! {Exn<Missing>, Tool<ReadFile>}
-error[C0068] 411..417: extern `raises` may raise `Exn<Missing>`, but tool `Plain` does not declare it; add `Exn<Missing>` to the tool's row
-error[C0068] 437..449: extern `raises_other` may raise `Exn<Other>`, but tool `ReadFile` does not declare it; add `Exn<Other>` to the tool's row
+error[C0068] 411..417: extern `raises` may raise `Exn<Missing>`, but tool `Plain` does not declare it. Use the same error type for the extern and the tool
+error[C0068] 437..449: extern `raises_other` may raise `Exn<Other>`, but tool `ReadFile` does not declare it. Use the same error type for the extern and the tool

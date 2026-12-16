@@ -1014,6 +1014,16 @@ impl Checker {
 
         // Tool args, results, and errors cross the audit-log wire boundary,
         // so every side must be wire-representable.
+        if row.effects().filter(|e| e.head().as_str() == "Exn").count() > 1 {
+            return Err(self.error(
+                CheckCode::C0032,
+                name_token_span(decl.syntax(), self.source_id),
+                format!(
+                    "tool `{name}` may declare at most one `Exn<…>` because an audit record \
+                     has a single `err` shape. Use one sum type for multiple failures"
+                ),
+            ));
+        }
         for (side, ty) in wire_sides(&input_ty, &output_ty, &row) {
             if let Some(violation) = wire_violation(&self.registry, ty, &mut BTreeSet::new()) {
                 let span = name_token_span(decl.syntax(), self.source_id);

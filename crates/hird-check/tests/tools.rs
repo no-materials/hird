@@ -379,6 +379,18 @@ fn tool_error_type_is_checked() {
     ));
 }
 
+/// An audit record has only one error shape. Repeating the same effect
+/// still denotes one error type, and other heads do not count.
+#[test]
+fn tool_declares_at_most_one_error_type() {
+    insta::assert_snapshot!(check_str(
+        "type Missing = Missing(String)\n\
+         type Denied = Denied(String)\n\
+         tool Read : { path: String } -> String ! {Exn<Missing>, Exn<Denied>}\n\
+         tool Stat : { path: String } -> Int ! {Exn<Missing>, Clock, Exn<Missing>}"
+    ));
+}
+
 // ── generic tool uses ───────────────────────────────────────────
 
 /// Every declared parameter is quantified in declaration order, one the

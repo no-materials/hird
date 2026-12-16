@@ -75,10 +75,15 @@ Each declaration creates three things:
 
 ### Wire-representability
 
-Tool args, results, and error types (the `Exn<…>` arguments of its row)
-cross the audit-log wire boundary, so the checker rejects tool signatures
-containing, directly or nested inside a declared type's constructors
-(C0032):
+A tool may declare at most one distinct `Exn<E>` (C0032). The audit log
+stores the error value under `err` without identifying its type, so the
+tool's signature must determine how to encode and decode it. For several
+failure modes, use one sum type such as `type FileError = Missing | Denied`
+and declare `Exn<FileError>`.
+
+The audit log also needs to encode the tool's args, result, and optional
+error value. The checker rejects the following types anywhere in those
+positions, including inside a declared type's constructors (C0032).
 
 - **function types** — not serialisable;
 - **opaque capability types** — a capability decoded from a log would be a
@@ -86,9 +91,9 @@ containing, directly or nested inside a declared type's constructors
 - **process references** (`Pid<…>`, `ReplyTo<…>`) — a process has no wire
   form.
 
-A generic tool's records are encoded at the types each use fixes, so every
-use — a call or the tool function as a value — must fix its args, result,
-and error types to known types, and those types obey the same rules:
+Each use of a generic tool, whether a call or the tool function as a
+value, must fix its args, result, and optional error type to known types
+that obey the same rules.
 
 ```
 fn triage(p: Prompt, s: Schema<Ticket>) → Ticket

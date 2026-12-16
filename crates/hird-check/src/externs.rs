@@ -199,7 +199,7 @@ impl Checker {
                     span,
                     format!(
                         "extern `{name}` may raise `{exn}`, but tool `{tool}` does not \
-                         declare it; add `{exn}` to the tool's row"
+                         declare it. Use the same error type for the extern and the tool"
                     ),
                 );
             }

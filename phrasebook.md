@@ -543,7 +543,8 @@ others are the shape the discipline takes for user-declared capabilities.
   most one `Exn<E>` (C0067), which the handled tool declares (C0068).
 - **Tool signatures must be wire-representable** (C0032): no function
   types, no opaque capability types, no process references (`Pid`,
-  `ReplyTo`) in args, result, or error types.
+  `ReplyTo`) in args, result, or error types. A tool may declare at most
+  one distinct `Exn<E>`. Use a sum type for multiple failure modes.
 - **Generic tool uses need concrete types** (C0062): `llm_call` inside
   `fn ask(s: Schema<t>) → t` leaves `t` unknown, and `echo({ v: [] })`
   leaves the element type unknown; fix the types (annotate a `let`). Fixed

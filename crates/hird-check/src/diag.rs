@@ -95,9 +95,9 @@ pub enum CheckCode {
     C0030,
     /// A `handle` arm's handler expression does not have a function type.
     C0031,
-    /// A tool signature, or a use of a generic tool, reaches a type that is
-    /// not wire-representable: a function type, an opaque capability, or a
-    /// process reference.
+    /// A tool declares multiple error types, or its signature or generic
+    /// instantiation contains a function, opaque capability, or process
+    /// reference that cannot cross the audit-log wire boundary.
     C0032,
     /// A `handle` arm handles `Tool<X>` where `X` is not a declared tool.
     C0033,

@@ -1,0 +1,9 @@
+---
+source: crates/hird-check/tests/tools.rs
+expression: "check_str(\"type Missing = Missing(String)\\n\\\n         type Denied = Denied(String)\\n\\\n         tool Read : { path: String } -> String ! {Exn<Missing>, Exn<Denied>}\\n\\\n         tool Stat : { path: String } -> Int ! {Exn<Missing>, Clock, Exn<Missing>}\")"
+---
+Denied : String → Denied
+Missing : String → Missing
+stat : { path: String } → Int ! {Clock, Exn<Missing>, Tool<Stat>}
+record StatInvocation : { args: { path: String }, caller: CallerId, result: Int, timestamp: Timestamp, tool: String }
+error[C0032] 65..69: tool `Read` may declare at most one `Exn<…>` because an audit record has a single `err` shape. Use one sum type for multiple failures

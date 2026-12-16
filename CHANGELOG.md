@@ -75,6 +75,11 @@ schedule and is not covered by these entries.
 
 ### Fixed
 
+- **A tool may declare at most one error type.** The checker now rejects
+  distinct `Exn<…>` entries in a tool's row (C0032). The audit log has
+  only one `err` shape per tool, so a tool with several error types could
+  fail at run time even when its handler raised a declared error.
+
 - **An arm can no longer drop a built-in effect from the row.** A
   `handle` arm could name any effect head, and the block subtracted it
   from the body's row. Emitted code runs only `Tool<…>` arms, so an arm
