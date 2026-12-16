@@ -10,12 +10,24 @@ schedule and is not covered by these entries.
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-16
+
+Hirð tools can now call Erlang functions. Wrap a handler to meter calls,
+enforce a budget or wait for approval. Replay serves the recorded
+outcomes without running the wrapper or contacting the service.
+
+**Upgrading from 0.4.** Re-record your audit logs before using them as
+replay tests. Replay now matches each process's calls separately, and
+older recordings lack the process identities it needs. Pass
+`--audit-file` and `--replay` to `hird run` instead of `hird build`.
+
 ### Added
 
 - **Approval gates.** Capture a `gate()` in tool handlers and use
   `gate_ask`, `gate_take` and `gate_answer` to wait for a decision.
-  The [approval demo](demo/approval/) records both sides of a deployment
-  review and replays them without calling the backend.
+  The [approval demo](https://github.com/no-materials/hird/tree/v0.5.0/demo/approval)
+  records both sides of a deployment review and replays them without
+  calling the backend.
 
 - **Wrap a tool handler in Hirð.** In `handle` and `install`,
   `wrap(inner, wrapper)` gives the wrapper a checked `next` function and
@@ -631,6 +643,7 @@ The v0.1 milestone: a typed language for agent systems on BEAM with
 effect-row tracking, auditable tool effects, typed actors, and OTP
 supervision, plus LSP and MCP servers over the same compiler pipeline.
 
+[0.5.0]: https://github.com/no-materials/hird/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/no-materials/hird/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/no-materials/hird/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/no-materials/hird/compare/v0.1.1...v0.2.0
