@@ -534,6 +534,217 @@ fn run_crash_flushes_the_audit_sink() {
     );
 }
 
+/// Both handlers capture the same counter. Reading it from Erlang after
+/// replay distinguishes a served result from a second live computation.
+#[test]
+fn metered_actor_replays_without_running_handlers() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("metered_actor");
+    let file = write(
+        &dir,
+        "meter.hird",
+        r#"
+tool Llm : { tokens: Int } -> Int
+tool Usage : { id: Int } -> Int
+
+fn meter(c: Counter, a: { tokens: Int }) -> Int ! {Tally} = tally(c, a.tokens)
+
+actor Worker {
+  state: Int,
+  message: Msg = | Run(ReplyTo<Int>),
+  init: fn(n: Int) ! {} = n,
+  handle Run(to), s ! {Tool<Llm>, Tool<Usage>, Send<Int>} =
+    let first = llm({ tokens: 3 }) in
+    let second = llm({ tokens: first + 1 }) in
+    reply(to, usage({ id: second })); Continue(s),
+} ! {Tool<Llm>, Tool<Usage>, Send<Int>}
+
+pub fn run(c: Counter) -> () ! {Install, Spawn<Msg>, Send<Msg>, Await<Int>} =
+  install {
+    Tool<Llm> -> \a -> meter(c, a),
+    Tool<Usage> -> \a -> tally(c, 0)
+  } in
+  let worker = spawn(Worker, 0) in
+  if request(worker, Run) == 7 then () else crash!("bad total")
+
+fn main() -> () ! {Counter, Install, Spawn<Msg>, Send<Msg>, Await<Int>} =
+  run(counter())
+"#,
+    );
+    let out = dir.join("out");
+    let log = dir.join("live.jsonl");
+    let live = hird(&[
+        "run",
+        &file,
+        "-o",
+        out.to_str().unwrap(),
+        "--audit-file",
+        log.to_str().unwrap(),
+    ]);
+    assert!(live.status.success(), "{}", stderr(&live));
+    let records = fs::read_to_string(&log).unwrap();
+    assert_eq!(records.lines().count(), 3, "{records}");
+    assert_eq!(records.matches("\"tool\":\"Llm\"").count(), 2);
+    assert!(
+        records.contains("\"tool\":\"Usage\",\"args\":{\"id\":7},\"result\":{\"ok\":7}"),
+        "{records}"
+    );
+
+    let replay = Command::new("erl")
+        .current_dir(&dir)
+        .args([
+            "-noshell",
+            "-pa",
+            "out",
+            "-eval",
+            r#"
+            Table = hird_meter:hird_tools@(),
+            {ok, _} = hird_audit:start_link([{sink, stdout}, {tools, Table}]),
+            {ok, _} = hird_replay:start_link("live.jsonl", [Table]),
+            ok = hird_process:name(<<"main">>),
+            C = hird_counter_rt:new(),
+            ok = hird_meter:run(C, #{}),
+            ok = hird_replay:finish(),
+            ok = hird_audit:sync(),
+            0 = hird_counter_rt:tally(C, 0),
+            halt(0)."#,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        replay.status.success(),
+        "{} {}",
+        stdout(&replay),
+        stderr(&replay)
+    );
+    assert_eq!(
+        strip_timestamps(&stdout(&replay)),
+        strip_timestamps(&records)
+    );
+}
+
+/// An effectful handler expression is evaluated once when the arm binds.
+#[test]
+fn computed_handler_keeps_one_counter() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("computed_handler");
+    let file = write(
+        &dir,
+        "computed.hird",
+        r#"
+tool NextCount : { id: Int } -> Int
+fn make(c: Counter) -> ({ id: Int }) -> Int ! {Tally} = \a -> tally(c, 1)
+fn main() -> () ! {Counter} =
+  handle { Tool<NextCount> -> make(counter()) } in
+  let _ = next_count({ id: 1 }) in
+  if next_count({ id: 2 }) == 2 then () else crash!("counter was recreated")
+"#,
+    );
+    let run = hird(&["run", &file, "-o", dir.join("out").to_str().unwrap()]);
+    assert!(run.status.success(), "{}", stderr(&run));
+}
+
+/// A handler can hide a tool call behind its own lexical handle. Neither
+/// invocation can be recorded because replay would skip the inner one.
+#[test]
+fn nested_dispatch_from_installed_handler_writes_no_record() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("nested_dispatch");
+    let file = write(
+        &dir,
+        "nested.hird",
+        r#"
+tool Outer : { n: Int } -> ()
+tool Log : { n: Int } -> ()
+fn nested(a: { n: Int }) -> () = handle { Tool<Log> -> \x -> () } in log(a)
+actor Worker {
+  state: Int,
+  message: Msg = | Tick,
+  init: fn(n: Int) ! {Tool<Outer>} = outer({ n: n }); n,
+  handle Tick, s ! {} = Continue(s),
+} ! {Tool<Outer>}
+fn main() -> () ! {Install, Spawn<Msg>} =
+  install { Tool<Outer> -> nested } in let _ = spawn(Worker, 0) in ()
+"#,
+    );
+    let log = dir.join("log.jsonl");
+    let run = hird(&[
+        "run",
+        &file,
+        "-o",
+        dir.join("out").to_str().unwrap(),
+        "--audit-file",
+        log.to_str().unwrap(),
+    ]);
+    assert!(!run.status.success());
+    assert!(
+        stderr(&run).contains("{nested_dispatch,outer,log}"),
+        "{}",
+        stderr(&run)
+    );
+    assert!(fs::read(log).unwrap().is_empty());
+}
+
+#[test]
+fn raised_handler_error_records_and_replays() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("raised_error");
+    let file = write(
+        &dir,
+        "failure.hird",
+        r#"
+type Failure = Denied(Int)
+tool Claim : { id: Int } -> Int ! {Exn<Failure>}
+fn handler(c: Counter, clock: Clock, a: { id: Int }) -> Int ! {Now, Tally, Exn<Failure>} =
+  if compare_and_set(c, 0, now(clock)) then raise(Denied(a.id)) else 0
+fn main() -> () ! {Counter, Clock, Exn<Failure>} =
+  let c = counter() in let time = clock() in
+  handle { Tool<Claim> -> \a -> handler(c, time, a) } in
+    let _ = claim({ id: 8 }) in ()
+"#,
+    );
+    let log = dir.join("err.jsonl");
+    let out = dir.join("out");
+    let run = |mode| {
+        hird(&[
+            "run",
+            &file,
+            "-o",
+            out.to_str().unwrap(),
+            mode,
+            log.to_str().unwrap(),
+        ])
+    };
+    let live = run("--audit-file");
+    let records = fs::read_to_string(&log).expect("recorded error");
+    assert_eq!(records.lines().count(), 1);
+    assert!(
+        records.contains(r#""err":{"ctor":"Denied","args":[8]}"#),
+        "{records}"
+    );
+    let replay = run("--replay");
+    for output in [&live, &replay] {
+        assert!(!output.status.success());
+        assert!(
+            stderr(output).contains("{hird_exn,{denied,8}}"),
+            "{}",
+            stderr(output)
+        );
+    }
+    assert_eq!(
+        strip_timestamps(&stdout(&replay)),
+        strip_timestamps(&records)
+    );
+}
+
 #[test]
 fn run_replay_reproduces_a_recorded_run() {
     if !erlang_available() {

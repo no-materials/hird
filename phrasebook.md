@@ -215,10 +215,10 @@ effect EtsRead<t>
 
 Parametric effects reference specific capabilities or message types.
 
-Declarations are for user heads only. The checker-known heads are built in
-and need none: bare `Install`, `Supervise`, `Stand`, `Clock`, and
-parametric `Tool`, `Send`, `Await`, `Spawn`, `Schedule`, `Exn`. Declaring
-one of those is redundant and warns (C0056).
+Declare only user-defined effects. The bare heads `Install`, `Supervise`,
+`Stand`, `Clock`, `Counter`, `Tally`, `Now` and the parametric heads
+`Tool`, `Send`, `Await`, `Spawn`, `Schedule`, `Exn` are built in.
+Redeclaring one warns (C0056).
 
 ---
 
@@ -411,9 +411,9 @@ threads but is never invoked by emitted code.
 
 An arm names a `Tool<…>` or a user-declared effect. Any other built-in
 head (`Clock`, `Install`, `Supervise`, `Stand`, `Spawn`, `Send`, `Await`,
-`Schedule`, `Exn`) is an error (C0069): no handler runs for it, so the
-effect would still happen while the arm dropped it from the row. An
-`Exn<E>` arm would catch nothing.
+`Schedule`, `Exn`, `Counter`, `Tally`, `Now`) is an error (C0069).
+No handler runs for it, so the effect would still happen while the arm
+dropped it from the row. An `Exn<E>` arm would catch nothing.
 
 ---
 
@@ -433,15 +433,62 @@ Use for: supplying deployment/demo handlers, test-harness mocks for actors.
 
 - Arms are `handle`'s: same grammar, same checking (including tool operation
   signatures, and C0069 for a built-in head other than `Tool`).
-- Installed handlers must be pure — their effect row closed and empty; they
-  run later, in arbitrary processes. An extern may carry the one `Exn` its
-  tool declares.
+- Install from `main` or a helper it calls. An actor's `init` or handler
+  cannot perform `Install`, even through a helper (C0071).
+- Tool handlers obey the same effect rules as in `handle`. Installed
+  handlers for user-declared effects must be pure.
 - The expression's row is the body's row plus `Install`, a checker-known bare
   effect head (pre-declared, like `Supervise` — no user declaration needed).
 - Unlike `handle`, `install` does not discharge the body's `Tool<…>` effects
   from the row — the handlers run later, in whatever process dispatches them.
-- Entries are visible to *all* processes while the body runs; the restore is
-  best-effort under concurrency.
+- Entries are visible to all processes while the body runs. Nested
+  installs restore the previous entries when their scope ends.
+
+---
+
+## Tool handler effects
+
+```
+counter() → Counter ! {Counter}
+tally(c, delta) → Int ! {Tally}
+compare_and_set(c, old, new) → Bool ! {Tally}
+now(clock) → Int ! {Now}
+raise(error) → a ! {Exn<E>}
+```
+
+These names are contextual. In both `handle` and `install` a tool
+handler's row must be closed and may contain only `Tally`, `Now` and
+the tool's declared `Exn<E>` (C0051). The handler adds none of these
+to the block's row. Calling the tool still carries its declared error.
+Evaluating the expression that supplies the handler has its usual effects.
+
+```
+tool Llm : { tokens: Int } → Int
+tool Usage : { id: Int } → Int
+
+fn meter(c: Counter, a: { tokens: Int }) → Int ! {Tally} =
+  tally(c, a.tokens)
+
+fn main() → () ! {Counter} =
+  let c = counter() in
+  handle {
+    Tool<Llm> → λa → meter(c, a),
+    Tool<Usage> → λa → tally(c, 0)
+  } in
+  let _ = llm({ tokens: 7 }) in
+  let total = usage({ id: 1 }) in ()
+```
+
+- A `Counter` starts at zero and wraps at signed 64-bit limits. `tally`
+  atomically adds the delta and returns the new count. Zero reads it.
+  `compare_and_set` stores `new` only if the count equals `old` and
+  returns whether it succeeded.
+- `now(clock)` reads wall-clock milliseconds since the Unix epoch.
+  Acquire the clock and counter outside the handler and capture them.
+- `Tally` and `Now` cannot reach `main`, actor init or handlers, or child
+  `start_args` (C0070). Replay serves recorded results and skips handlers.
+- A tool handler cannot call a tool. A nested call hidden by a local
+  `handle` fails at run time with `{nested_dispatch, Outer, Inner}`.
 
 ---
 
@@ -459,8 +506,7 @@ fn main() → () ! {Exn<FileError>} =
   handle { Tool<ReadFile> → erl_read_file } in recite("poem.txt")
 ```
 
-A Hirð handler is pure, so it can only mock. A real implementation is an
-Erlang function, bound by an extern and used as a tool's handler.
+An extern binds an Erlang function for use as a tool handler.
 
 - `extern module "path.erl"` declares a hand-written Erlang source,
   relative to the declaring file; `hird build` compiles it with the
@@ -491,22 +537,22 @@ capability parameter:
 fn lookup(t: Table<UserId, User, Read>, key: UserId) → Option<User>
   ! {EtsRead<t>}
 
-fn now(clock: Clock) → Timestamp ! {ClockRead<clock>}
 fn rand(rng: Random) → Float ! {RandomRead<rng>}
 fn info(log: Log, msg: String) → () ! {LogWrite<log>}
 ```
 
-`Clock` is the one built-in capability today: acquired by `clock()`
-(effect `Clock`), consumed by `schedule` (effect `Schedule<Msg>`). The
-others are the shape the discipline takes for user-declared capabilities.
+`Clock` and `Counter` are built-in opaque capabilities. Neither can
+cross a tool boundary (C0032).
 
 ---
 
 ## Errors vs Crashes
 
 - **Domain errors**: `Exn<ParseError>`, `Exn<HttpError>` — values in effect rows.
-  Handled with pattern matching; no `handle` arm catches one (C0069). Do
-  not kill the process.
+  `raise(e)` takes a value of type `E` and fits any result position.
+  A tool handler's declared error is recorded as `err` and rethrown on
+  replay. No Hirð arm catches it (C0069), so it ends the process.
+  Return a sum type for failures the caller should match locally.
 - **Crashes**: `crash!("msg")` (alias `panic!`) — divergent, reaches
   supervisor. For truly unrecoverable situations. Cannot be caught in normal
   code. Typed `∀a. (String) → a`, so it fits any result position; not an
@@ -528,14 +574,14 @@ others are the shape the discipline takes for user-declared capabilities.
 - **Undeclared effect heads** (C0027): only user heads (`Audit<t>`,
   `EtsRead<t>`, …) need an `effect` declaration before a row names them.
   `Tool`, `Send`, `Await`, `Spawn`, `Schedule`, `Exn`, `Install`,
-  `Supervise`, `Stand`, and `Clock` are built in; redeclaring one warns
-  (C0056).
+  `Supervise`, `Stand`, `Clock`, `Counter`, `Tally` and `Now` are built in.
+  Redeclaring one warns (C0056).
 - **Milliseconds are bare `Int`s**: `request(p, Get, 60000)` and
   `schedule(c, p, Tick, 1000)` take millisecond counts; there is no
   duration type or literal.
 - **Tool arms**: `Tool<X>` requires `X` to be a declared tool (C0033); the
-  handler must match the tool's operation signature (C0034); `install`
-  handlers must be pure — closed empty row (C0051). An arm over any other
+  handler must match the tool's operation signature (C0034) and satisfy
+  the tool handler effect rules (C0051). An arm over any other
   built-in head (`Clock`, `Send`, `Exn`, …) is C0069.
 - **Externs are tool handlers only**: bind every extern
   (`= "module":"function"`, C0064) to a module an `extern module` in the
@@ -563,8 +609,8 @@ others are the shape the discipline takes for user-declared capabilities.
   predeclared, so they need no declaration.
 - **Built-in type names are taken** (C0063): no `type`, `type alias`,
   `tool`, or actor message type may be named `Int`, `Float`, `String`,
-  `List`, `Pid`, `ReplyTo`, or `Clock`. A list-shaped ADT needs its own
-  name (`type Seq<a> = Cons(a, Seq<a>) | Nil`).
+  `List`, `Pid`, `ReplyTo`, `Clock`, or `Counter`. A list-shaped ADT needs
+  its own name (`type Seq<a> = Cons(a, Seq<a>) | Nil`).
 - **Handlers return `Next<State>`, not `State`**: `= st` in a handler is a
   type error — write `= Continue(st)`; stop with `= Stop`.
 - **Handler maps never cross `spawn`/`supervise`**: a `handle` block around

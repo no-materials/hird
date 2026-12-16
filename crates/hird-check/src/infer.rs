@@ -9,7 +9,7 @@
 //! passed as `f((a, b))`. Operators are monomorphic (`Int` arithmetic and
 //! ordering, polymorphic equality, `Bool` connectives). A `handle` block types
 //! as its body; its effect row is the body's effects minus the handled effects
-//! plus the handlers' own effects.
+//! plus the effects of non-tool handlers.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -34,11 +34,53 @@ use crate::{
     ModuleName, NodeKey, expr_span, name_token_span, node_span, token_span, type_expr_span,
 };
 
+/// Only a dispatched handler may observe these effects.
+fn is_handler_only(effect: &Effect) -> bool {
+    matches!(effect.head().as_str(), "Tally" | "Now")
+}
+
 impl Checker {
+    /// Checks the resolved body row so indirect calls obey the same limits.
+    pub(crate) fn check_root_effects(
+        &mut self,
+        row: &EffectRow,
+        span: Span,
+        actor: bool,
+    ) -> Checked<()> {
+        let mut result = Ok(());
+        for effect in self.subst.resolve_row(row).effects() {
+            if is_handler_only(effect) {
+                result = Err(self.error(
+                    CheckCode::C0070,
+                    self.intro_span(effect).unwrap_or(span),
+                    format!("`{effect}` is only allowed inside a tool handler"),
+                ));
+            } else if actor && effect.head().as_str() == "Install" {
+                result = Err(self.error(
+                    CheckCode::C0071,
+                    self.intro_span(effect).unwrap_or(span),
+                    String::from("an actor cannot install handlers. Install them in `main` before starting the actor"),
+                ));
+            }
+        }
+        result
+    }
+
     /// Infers the type of `expr`, recording it in the node table.
     pub(crate) fn infer_expr(&mut self, expr: &Expr) -> Checked<Type> {
-        let ty = self.infer_expr_inner(expr)?;
-        self.types.push((NodeKey::of_expr(expr), ty.clone()));
+        let key = NodeKey::of_expr(expr);
+        let ty = if matches!(expr, Expr::Handle(_) | Expr::Install(_)) {
+            // The IR block row includes effects of constructing handlers,
+            // even when their function bodies are pure or never invoked.
+            let (ty, row) = self.infer_in_fresh_row(|c| c.infer_expr_inner(expr));
+            let ty = ty?;
+            self.add_effects(&row, expr_span(expr, self.source_id));
+            self.effect_rows.push((key, row));
+            ty
+        } else {
+            self.infer_expr_inner(expr)?
+        };
+        self.types.push((key, ty.clone()));
         Ok(ty)
     }
 
@@ -134,6 +176,46 @@ impl Checker {
             Expr::Spawn(spawn) => self.infer_spawn(spawn),
             Expr::Supervise(supervise) => self.infer_supervise(supervise),
             Expr::Stand(stand) => self.infer_stand(stand),
+            Expr::Counter(e) => {
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Counter")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::con("Counter", Vec::new()))
+            }
+            Expr::Tally(e) => {
+                self.check_argument(e.counter(), Type::con("Counter", Vec::new()))?;
+                self.check_argument(e.delta(), Type::int())?;
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Tally")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::int())
+            }
+            Expr::CompareAndSet(e) => {
+                self.check_argument(e.counter(), Type::con("Counter", Vec::new()))?;
+                self.check_argument(e.old_value(), Type::int())?;
+                self.check_argument(e.new_value(), Type::int())?;
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Tally")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::bool())
+            }
+            Expr::Now(e) => {
+                self.check_argument(e.clock(), Type::con("Clock", Vec::new()))?;
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Now")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::int())
+            }
+            Expr::Raise(e) => {
+                let error = self.infer_expr(&e.error().ok_or(Aborted)?)?;
+                let row = EffectRow::closed([Effect::parametric("Exn", Vec::from([error]))]);
+                self.add_effects(&row, node_span(e.syntax(), self.source_id));
+                Ok(self.subst.fresh_type())
+            }
             Expr::Clock(clock) => self.infer_clock(clock),
             Expr::SelfRef(this) => self.infer_self(this),
             Expr::Schedule(schedule) => self.infer_schedule(schedule),
@@ -325,12 +407,11 @@ impl Checker {
     /// structural check — unknown effect, wrong arity, and a non-function
     /// handler are the reported shapes. The block's
     /// effect row is the body's effects minus the handled effects plus the
-    /// handlers' own effects.
+    /// non-tool handlers' effects.
     fn infer_handle(&mut self, handle: &HandleBlock) -> Checked<Type> {
         let Some(body) = handle.body() else {
             return Err(Aborted);
         };
-        let handle_span = node_span(handle.syntax(), self.source_id);
 
         // The body's effects belong to the handle, not yet the enclosing row:
         // infer them into a fresh accumulator the way a lambda body's are, so
@@ -339,10 +420,8 @@ impl Checker {
         let (body_res, body_row) = self.infer_in_fresh_row(|c| c.infer_expr(&body));
         let body_ty = body_res?;
 
-        // Each arm names a declared effect (validated for arity) and binds it to
-        // a function whose own effects join the block's row. Evaluating a
-        // handler expression performs its effects at the handle site, so those
-        // accrue to the enclosing row as any expression's do.
+        // Evaluating a handler expression contributes to the enclosing row.
+        // Only non-tool handlers also contribute their function's effects.
         let mut handled = EffectRow::empty();
         let mut handler_effects = EffectRow::empty();
         for arm in handle.arms() {
@@ -350,7 +429,7 @@ impl Checker {
             if let Some(effect) = effect {
                 handled.insert(effect);
             }
-            if let Some((handler_ty, _, _)) = self.check_arm_handler(&arm, tool, "a handle")? {
+            if let Some((handler_ty, _)) = self.check_arm_handler(&arm, tool, "a handle")? {
                 // The freshly resolved function type's row is canonical; a
                 // later arm's solving is caught by the final resolve of
                 // `handler_effects`.
@@ -362,25 +441,26 @@ impl Checker {
             }
         }
 
-        // (body − handled) ∪ handler effects, recorded for the IR and rejoined
-        // to the enclosing row at the handle's span.
-        let body_row = self.subst.resolve_row(&body_row);
-        let handled = self.subst.resolve_row(&handled);
-        let handler_effects = self.subst.resolve_row(&handler_effects);
-        let net = handle_row(&body_row, &handled, &handler_effects);
-        self.effect_rows
-            .push((NodeKey::of_node(handle.syntax()), net.clone()));
-        self.add_effects(&net, handle_span);
+        // Only the body is subject to subtraction. The current block
+        // accumulator already holds the effects of constructing the arms.
+        let net = handle_row(
+            &self.subst.resolve_row(&body_row),
+            &self.subst.resolve_row(&handled),
+            &self.subst.resolve_row(&handler_effects),
+        );
+        if self.current_row.is_empty() {
+            self.current_row = net;
+        } else {
+            self.add_effects(&net, node_span(handle.syntax(), self.source_id));
+        }
         Ok(body_ty)
     }
 
     /// `install { arms } in body` — registry-backed default handlers for the
     /// dynamic extent of the body.
     ///
-    /// The block's value type is the body's type. Arms are checked exactly
-    /// like `handle` arms, with one addition: an installed handler is invoked
-    /// later, in arbitrary processes, against whatever handler map the
-    /// eventual call site carries, so its effect row must be closed and empty.
+    /// Tool arms follow the same rules as in `handle`. Installed
+    /// handlers for user-declared effects must still be pure.
     /// Nothing is subtracted from the body's row — installation supplies
     /// registry defaults, it handles nothing lexically — and the block's row
     /// is the body's effects plus the checker-known bare effect `Install`.
@@ -388,23 +468,13 @@ impl Checker {
         let Some(body) = install.body() else {
             return Err(Aborted);
         };
-        let install_span = node_span(install.syntax(), self.source_id);
+        let body_ty = self.infer_expr(&body)?;
 
-        // Captured apart from the enclosing accumulator so the recorded row
-        // for the IR node is exactly body ∪ {Install}.
-        let (body_res, body_row) = self.infer_in_fresh_row(|c| c.infer_expr(&body));
-        let body_ty = body_res?;
-
-        // The purity obligation is checked after all arms, so tool-signature
-        // unification has already solved what it can of each handler's row.
-        // An extern's row was checked against its tool's when its arm was.
-        let mut installed: Vec<(Type, Span)> = Vec::new();
+        // Check non-tool handlers for purity once all arms have unified.
+        let mut installed = Vec::new();
         for arm in install.arms() {
             let (_, tool) = self.check_arm_effect(&arm, "an install");
-            if let Some((handler_ty, span, is_extern)) =
-                self.check_arm_handler(&arm, tool, "an install")?
-                && !is_extern
-            {
+            if let Some((handler_ty, span)) = self.check_arm_handler(&arm, tool, "an install")? {
                 installed.push((handler_ty, span));
             }
         }
@@ -423,11 +493,7 @@ impl Checker {
             }
         }
 
-        let mut net = self.subst.resolve_row(&body_row);
-        net.insert(Effect::named("Install"));
-        self.effect_rows
-            .push((NodeKey::of_node(install.syntax()), net.clone()));
-        self.add_effects(&net, install_span);
+        self.current_row.insert(Effect::named("Install"));
         Ok(body_ty)
     }
 
@@ -485,16 +551,14 @@ impl Checker {
     /// Infers a handle/install arm's handler and applies the shared checks:
     /// the handler must be a function (C0031), and a tool arm's handler must
     /// match the tool's operation signature (C0034); an extern handler's
-    /// `Exn` must be one the tool declares (C0068). Returns the handler's
-    /// type and span when it is a function, and whether it is an extern;
-    /// `form` names the block form in the C0031 message ("a handle" / "an
-    /// install").
+    /// `Exn` must be one the tool declares (C0068). Only non-tool arms
+    /// return a function for the block's row or purity check.
     fn check_arm_handler(
         &mut self,
         arm: &HandleArm,
         tool: Option<Name>,
         form: &str,
-    ) -> Checked<Option<(Type, Span, bool)>> {
+    ) -> Checked<Option<(Type, Span)>> {
         let Some(handler) = arm.handler() else {
             return Ok(None);
         };
@@ -507,25 +571,43 @@ impl Checker {
             Some(ty) => ty,
             None => self.infer_expr(&handler)?,
         };
-        match self.subst.resolve(&handler_ty) {
-            Type::TyFn(..) => {
-                if let Some(tool) = tool
-                    && let Some(tool_row) = self.check_tool_handler(&tool, &handler_ty, span)
-                    && is_extern
-                {
-                    self.check_extern_exn(tool.as_str(), &tool_row, &handler, &handler_ty);
-                }
-                Ok(Some((handler_ty, span, is_extern)))
-            }
-            other => {
+        let ty = self.subst.resolve(&handler_ty);
+        if !matches!(ty, Type::TyFn(..)) {
+            let _ = self.error(
+                CheckCode::C0031,
+                span,
+                format!("{form} arm's handler must be a function, but this has type `{ty}`"),
+            );
+            return Ok(None);
+        }
+        let Some(tool) = tool else {
+            return Ok(Some((handler_ty, span)));
+        };
+        let Some(tool_row) = self.check_tool_handler(&tool, &handler_ty, span) else {
+            return Ok(None);
+        };
+        if is_extern {
+            self.check_extern_exn(tool.as_str(), &tool_row, &handler, &handler_ty);
+        } else if let Type::TyFn(_, _, row) = self.subst.resolve(&handler_ty) {
+            // Signature unification fixes the types in both rows. Only an
+            // error already visible to callers may escape a tool handler.
+            let declared = self.subst.resolve_row(&tool_row);
+            let allowed = |effect: &Effect| {
+                is_handler_only(effect)
+                    || (effect.head().as_str() == "Exn" && declared.effects().any(|e| e == effect))
+            };
+            if row.tail().is_some() || !row.effects().all(allowed) {
                 let _ = self.error(
-                    CheckCode::C0031,
+                    CheckCode::C0051,
                     span,
-                    format!("{form} arm's handler must be a function, but this has type `{other}`"),
+                    format!(
+                        "handler for tool `{tool}` must have a closed row containing only \
+                         `Tally`, `Now` or an `Exn<…>` the tool declares, but its row is `{row}`"
+                    ),
                 );
-                Ok(None)
             }
         }
+        Ok(None)
     }
 
     /// Checks a tool arm's handler against the handled tool's operation
@@ -661,6 +743,13 @@ impl Checker {
         let row = EffectRow::closed([Effect::named("Stand")]);
         self.add_effects(&row, span);
         Ok(Type::tuple(Vec::new()))
+    }
+
+    /// Checks one argument of a built-in form at the argument's span.
+    fn check_argument(&mut self, arg: Option<Expr>, expected: Type) -> Checked<()> {
+        let arg = arg.ok_or(Aborted)?;
+        let ty = self.infer_expr(&arg)?;
+        self.unify_at(&expected, &ty, expr_span(&arg, self.source_id))
     }
 
     /// `clock()` — acquires the runtime clock capability.

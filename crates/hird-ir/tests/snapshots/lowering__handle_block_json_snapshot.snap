@@ -19,11 +19,11 @@ expression: "module.to_json_pretty().expect(\"serialization succeeds\")"
       "params": [
         {
           "name": "f",
-          "type": "Int → Int ! {Tool<Repo>}"
+          "type": "Int → Int ! {Log, Tool<Repo>}"
         },
         {
           "name": "logh",
-          "type": "{ x: Int } → Int ! {Log}"
+          "type": "{ x: Int } → Int ! {Tally}"
         }
       ],
       "return_type": "Int",
@@ -36,7 +36,7 @@ expression: "module.to_json_pretty().expect(\"serialization succeeds\")"
             "handler": {
               "kind": "Var",
               "name": "logh",
-              "type": "{ x: Int } → Int ! {Log}"
+              "type": "{ x: Int } → Int ! {Tally}"
             }
           }
         ],
@@ -45,7 +45,7 @@ expression: "module.to_json_pretty().expect(\"serialization succeeds\")"
           "func": {
             "kind": "Var",
             "name": "f",
-            "type": "Int → Int ! {Tool<Repo>}"
+            "type": "Int → Int ! {Log, Tool<Repo>}"
           },
           "args": [
             {

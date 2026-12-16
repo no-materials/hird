@@ -85,6 +85,8 @@ pub enum SyntaxKind {
     IN_KW,
     /// `alias` — contextual: an identifier remapped by the parser after `type`.
     ALIAS_KW,
+    /// A contextual primitive in call position.
+    BUILTIN_KW,
 
     // -- Identifiers and literals --
     /// Identifier token.
@@ -263,6 +265,16 @@ pub enum SyntaxKind {
     SUPERVISE_EXPR,
     /// Stand expression (`stand()`).
     STAND_EXPR,
+    /// Creates a zeroed counter.
+    COUNTER_EXPR,
+    /// Adds a delta and returns the new count.
+    TALLY_EXPR,
+    /// Replaces the expected count and reports success.
+    COMPARE_AND_SET_EXPR,
+    /// Reads wall-clock milliseconds.
+    NOW_EXPR,
+    /// Raises a domain error.
+    RAISE_EXPR,
     /// Clock expression (`clock()`; `clock` is contextual, an `IDENT`).
     CLOCK_EXPR,
     /// Schedule expression (`schedule(clock, pid, msg, delay_ms)`).

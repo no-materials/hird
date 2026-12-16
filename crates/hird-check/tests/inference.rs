@@ -1082,15 +1082,14 @@ fn handle_leaves_unhandled_effect() {
     ));
 }
 
-/// A handler's own effects join the block's row: handling `Tool<Repo>` with a
-/// logging handler trades the tool effect for `Log`.
+/// A user effect's handler still contributes its own effects.
 #[test]
 fn handle_adds_handler_effects() {
     insta::assert_snapshot!(check_str(
         "effect Log\n\
-         tool Repo : { x: Int } -> Int\n\
-         fn audited(f: Int -> Int ! {Tool<Repo>}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
-           handle { Tool<Repo> -> logh } in f(0)"
+         effect Read\n\
+         fn audited(f: Int -> Int ! {Read}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
+           handle { Read -> logh } in f(0)"
     ));
 }
 
@@ -1173,8 +1172,7 @@ fn install_keeps_body_effects() {
     ));
 }
 
-/// An installed handler with a non-empty row is rejected: registry entries
-/// run in arbitrary processes, so only pure handlers install.
+/// Installed handlers for user-declared effects must still be pure.
 #[test]
 fn install_impure_handler_rejected() {
     insta::assert_snapshot!(check_str(
@@ -1223,6 +1221,133 @@ fn codes(source: &str) -> Vec<CheckCode> {
         .collect()
 }
 
+/// Tool handlers must be safe to skip on replay, in either kind of block.
+#[test]
+fn tool_handler_rows_are_closed_and_restricted() {
+    for (form, row) in [("handle", ""), ("install", "! {Install}")] {
+        for effect in [
+            "Tool<Read>",
+            "Tool<Log>",
+            "Send<Int>",
+            "Schedule<Int>",
+            "Spawn<Int>",
+            "Await<Int>",
+            "Install",
+            "Stand",
+            "Clock",
+            "Counter",
+            "Supervise",
+            "Custom",
+            "Exn<Int>",
+            "r",
+        ] {
+            let source = format!(
+                "effect Custom\n\
+                 tool Log : {{ n: Int }} -> Int\n\
+                 tool Read : {{ n: Int }} -> Int ! {{Exn<String>}}\n\
+                 fn f(h: {{ n: Int }} -> Int ! {{{effect}}}) -> () {row} =\n\
+                   {form} {{ Tool<Read> -> h }} in ()"
+            );
+            assert_eq!(codes(&source), [CheckCode::C0051], "{source}");
+        }
+        let source = format!(
+            "tool Read : {{ n: Int }} -> Int\n\
+             fn f() -> () {row} = {form} {{ Tool<Read> -> \\a -> read(a) }} in ()"
+        );
+        assert_eq!(codes(&source), [CheckCode::C0051], "{source}");
+    }
+}
+
+#[test]
+fn tool_handlers_can_raise_only_declared_errors() {
+    let source = "tool Read : { n: Int } -> Int\n\
+                  fn f() -> Int = handle { Tool<Read> -> \\a -> raise(1) } in read({ n: 1 })";
+    assert_eq!(codes(source), [CheckCode::C0051]);
+    let source = "tool Read : { n: Int } -> Int ! {Exn<Int>}\n\
+                  fn f() -> Int ! {Exn<Int>} =\n\
+                    handle { Tool<Read> -> \\a -> raise(1) } in read({ n: 1 })\n\
+                  fn install_read() -> () ! {Install} =\n\
+                    install { Tool<Read> -> \\a -> raise(1) } in ()";
+    assert_eq!(codes(source), []);
+}
+
+#[test]
+fn handler_only_operations_cannot_escape_through_helpers() {
+    for body in [
+        "fn main() -> Int ! {Counter, Tally} = tally(counter(), 0)",
+        "fn main() ! {Clock, Now} = now(clock())",
+        "fn read(c: Counter) -> Bool ! {Tally} = compare_and_set(c, 0, 1)\n\
+         fn main() -> Bool ! {Counter, Tally} = read(counter())",
+        "fn make(c: Counter) -> ({ n: Int }) -> Int ! {Tally} = \\a -> tally(c, 0)\n\
+         tool Read : { n: Int } -> Int\n\
+         fn main() -> () ! {Counter, Tally} =\n\
+           handle { Tool<Read> -> let c = counter() in let _ = tally(c, 1) in make(c) } in ()",
+    ] {
+        assert_eq!(codes(body), [CheckCode::C0070], "{body}");
+    }
+}
+
+#[test]
+fn actor_entry_points_reject_handler_effects_and_install() {
+    for (effect, helper, code) in [
+        ("Clock, Now", "now(clock())", CheckCode::C0070),
+        ("Counter, Tally", "tally(counter(), 0)", CheckCode::C0070),
+        (
+            "Install",
+            "install { Tool<Read> -> \\a -> 1 } in 1",
+            CheckCode::C0071,
+        ),
+    ] {
+        for (init, handler) in [
+            (
+                format!("! {{{effect}}} = helper()"),
+                "! {} = Continue(s)".to_owned(),
+            ),
+            (
+                "! {} = n".to_owned(),
+                format!("! {{{effect}}} = Continue(helper())"),
+            ),
+        ] {
+            let source = format!(
+                "tool Read : {{ n: Int }} -> Int\n\
+                 fn helper() -> Int ! {{{effect}}} = {helper}\n\
+                 actor Worker {{ state: Int, message: Msg = | Tick,\n\
+                   init: fn(n: Int) {init}, handle Tick, s {handler}, }} ! {{{effect}}}"
+            );
+            assert_eq!(codes(&source), [code], "{source}");
+        }
+    }
+}
+
+#[test]
+fn start_arguments_cannot_read_time() {
+    let source = "actor Worker { state: Int, message: Msg = | Tick,\n\
+                    init: fn(n: Int) ! {} = n, handle Tick, s ! {} = Continue(s), } ! {}\n\
+                  supervisor Sup { strategy: one_for_one, intensity: 1, period: 1,\n\
+                    children: [{id: w, actor: Worker, start_args: now(clock()), restart: permanent}] }";
+    assert_eq!(codes(source), [CheckCode::C0070]);
+}
+
+#[test]
+fn counters_are_opaque_and_operations_check_their_arguments() {
+    assert_eq!(
+        codes("tool Leak : { c: Counter } -> Int"),
+        [CheckCode::C0032]
+    );
+    assert_eq!(
+        codes("tool Leak : { n: Int } -> Counter"),
+        [CheckCode::C0032]
+    );
+    for source in [
+        "fn f() = tally(1, 0)",
+        "fn f(c: Counter) = tally(c, True)",
+        "fn f(c: Counter) = compare_and_set(c, 0, False)",
+        "fn f(c: Counter) = now(c)",
+    ] {
+        assert_eq!(codes(source), [CheckCode::C0001], "{source}");
+    }
+}
+
 /// Every built-in head but `Tool` is C0069 in a `handle` arm and in an
 /// `install` arm, and nothing else; the same arms over a user head check.
 #[test]
@@ -1244,7 +1369,7 @@ fn arm_over_a_builtin_head_rejected() {
         }
         heads += 1;
     }
-    assert!(heads >= 9, "only {heads} built-in heads tested");
+    assert!(heads >= 12, "only {heads} built-in heads tested");
     for source in blocks("Log") {
         assert_eq!(codes(&format!("effect Log\n{source}")), [], "{source}");
     }

@@ -592,7 +592,7 @@ impl<'a> Emitter<'a> {
     /// of `params`, or `{adt, name, [S…]}` for any other type constructor —
     /// declared here, in another module, or predeclared (`Option`, `Next`),
     /// its constructors found at runtime among every module's tables. A type
-    /// with no wire form (a function, a process reference, `Clock`) is
+    /// with no wire form (a function, a process reference, `Clock`, `Counter`) is
     /// `dynamic`: the checker keeps those out of every tool's reach, so only
     /// a constructor field no tool touches renders one.
     fn wire_shape(&self, ty: &Type, params: &[String]) -> String {
@@ -626,7 +626,9 @@ impl<'a> Emitter<'a> {
                     let index = params.iter().position(|p| p == n).unwrap_or(0);
                     format!("{{param, {index}}}")
                 }
-                ("Pid" | "ReplyTo" | "Clock", _) if !self.type_defs.contains_key(name.as_str()) => {
+                ("Pid" | "ReplyTo" | "Clock" | "Counter", _)
+                    if !self.type_defs.contains_key(name.as_str()) =>
+                {
                     String::from("dynamic")
                 }
                 (n, args) => {
@@ -953,6 +955,26 @@ impl<'a> Emitter<'a> {
                 indent,
                 ctx,
             ),
+            IrExpr::Counter(_) => String::from("hird_counter_rt:new()"),
+            IrExpr::Tally(e) => {
+                let counter = self.expr(&e.counter, env, cx, indent, Ctx::Expr);
+                let delta = self.expr(&e.delta, env, cx, indent, Ctx::Expr);
+                format!("hird_counter_rt:tally({counter}, {delta})")
+            }
+            IrExpr::CompareAndSet(e) => {
+                let counter = self.expr(&e.counter, env, cx, indent, Ctx::Expr);
+                let old = self.expr(&e.old, env, cx, indent, Ctx::Expr);
+                let new = self.expr(&e.new, env, cx, indent, Ctx::Expr);
+                format!("hird_counter_rt:compare_and_set({counter}, {old}, {new})")
+            }
+            IrExpr::Now(e) => {
+                let clock = self.expr(&e.clock, env, cx, indent, Ctx::Expr);
+                format!("hird_clock:now({clock})")
+            }
+            IrExpr::Raise(e) => {
+                let error = self.expr(&e.error, env, cx, indent, Ctx::Expr);
+                format!("erlang:throw({{hird_exn, {error}}})")
+            }
             IrExpr::Clock(_) => String::from("hird_clock:real()"),
             IrExpr::SelfRef(_) => String::from("self()"),
             IrExpr::Schedule(schedule) => {
@@ -1252,6 +1274,18 @@ impl<'a> Emitter<'a> {
         let effectful = self
             .effective_fn_type(handler, env)
             .is_some_and(|ty| matches!(&ty, Type::TyFn(_, _, row) if takes_map(row)));
+        // A computed handler may acquire resources. Evaluate it once at
+        // the binding site, before dispatch, including on replay.
+        if !matches!(handler, IrExpr::Var(_) | IrExpr::Lambda(_)) {
+            let value = self.expr(handler, env, cx, indent, Ctx::Expr);
+            if effectful {
+                return value;
+            }
+            let bound = cx.fresh_internal("Handler");
+            return format!(
+                "begin {bound} = {value}, fun({args}, _{map}) -> {bound}({args}) end end"
+            );
+        }
         let map_arg = effectful.then(|| map.clone());
         let call = self.call_on(handler, Vec::from([args.clone()]), map_arg, env, cx, indent);
         let map_head = if effectful { map } else { format!("_{map}") };
@@ -1934,6 +1968,11 @@ fn expr_type(expr: &IrExpr) -> Type {
         IrExpr::Spawn(s) => s.result_type.clone(),
         IrExpr::Supervise(s) => s.result_type.clone(),
         IrExpr::Stand(s) => s.result_type.clone(),
+        IrExpr::Counter(e) => e.result_type.clone(),
+        IrExpr::Tally(e) => e.result_type.clone(),
+        IrExpr::CompareAndSet(e) => e.result_type.clone(),
+        IrExpr::Now(e) => e.result_type.clone(),
+        IrExpr::Raise(e) => e.result_type.clone(),
         IrExpr::Clock(c) => c.result_type.clone(),
         IrExpr::SelfRef(s) => s.result_type.clone(),
         IrExpr::Schedule(s) => s.result_type.clone(),

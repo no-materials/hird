@@ -988,6 +988,81 @@ ast_node! {
 }
 
 ast_node! {
+    /// Creates a zeroed counter.
+    CounterExpr => COUNTER_EXPR
+}
+
+ast_node! {
+    /// Adds a delta and returns the new count.
+    TallyExpr => TALLY_EXPR
+}
+
+impl TallyExpr {
+    /// The `counter` argument.
+    #[must_use]
+    pub fn counter(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+
+    /// The `delta` argument.
+    #[must_use]
+    pub fn delta(&self) -> Option<Expr> {
+        exprs(&self.0).nth(1)
+    }
+}
+
+ast_node! {
+    /// Replaces the expected count and reports success.
+    CompareAndSetExpr => COMPARE_AND_SET_EXPR
+}
+
+impl CompareAndSetExpr {
+    /// The `counter` argument.
+    #[must_use]
+    pub fn counter(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+
+    /// The `old` argument.
+    #[must_use]
+    pub fn old_value(&self) -> Option<Expr> {
+        exprs(&self.0).nth(1)
+    }
+
+    /// The `new` argument.
+    #[must_use]
+    pub fn new_value(&self) -> Option<Expr> {
+        exprs(&self.0).nth(2)
+    }
+}
+
+ast_node! {
+    /// Reads wall-clock milliseconds.
+    NowExpr => NOW_EXPR
+}
+
+impl NowExpr {
+    /// The `clock` argument.
+    #[must_use]
+    pub fn clock(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+}
+
+ast_node! {
+    /// Raises a domain error.
+    RaiseExpr => RAISE_EXPR
+}
+
+impl RaiseExpr {
+    /// The `error` argument.
+    #[must_use]
+    pub fn error(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+}
+
+ast_node! {
     /// A `clock()` expression: acquires the runtime clock capability.
     ClockExpr => CLOCK_EXPR
 }
@@ -1362,6 +1437,16 @@ pub enum Expr {
     Supervise(SuperviseExpr),
     /// `stand()`
     Stand(StandExpr),
+    /// `counter()`
+    Counter(CounterExpr),
+    /// `tally(counter, delta)`
+    Tally(TallyExpr),
+    /// `compare_and_set(counter, old, new)`
+    CompareAndSet(CompareAndSetExpr),
+    /// `now(clock)`
+    Now(NowExpr),
+    /// `raise(error)`
+    Raise(RaiseExpr),
     /// `clock()`
     Clock(ClockExpr),
     /// `self()`
@@ -1412,6 +1497,11 @@ impl Expr {
             SyntaxKind::SPAWN_EXPR => Self::Spawn(SpawnExpr(node)),
             SyntaxKind::SUPERVISE_EXPR => Self::Supervise(SuperviseExpr(node)),
             SyntaxKind::STAND_EXPR => Self::Stand(StandExpr(node)),
+            SyntaxKind::COUNTER_EXPR => Self::Counter(CounterExpr(node)),
+            SyntaxKind::TALLY_EXPR => Self::Tally(TallyExpr(node)),
+            SyntaxKind::COMPARE_AND_SET_EXPR => Self::CompareAndSet(CompareAndSetExpr(node)),
+            SyntaxKind::NOW_EXPR => Self::Now(NowExpr(node)),
+            SyntaxKind::RAISE_EXPR => Self::Raise(RaiseExpr(node)),
             SyntaxKind::CLOCK_EXPR => Self::Clock(ClockExpr(node)),
             SyntaxKind::SELF_EXPR => Self::SelfRef(SelfExpr(node)),
             SyntaxKind::SCHEDULE_EXPR => Self::Schedule(ScheduleExpr(node)),
@@ -1467,6 +1557,11 @@ impl Expr {
             Self::Spawn(n) => Some(n.syntax()),
             Self::Supervise(n) => Some(n.syntax()),
             Self::Stand(n) => Some(n.syntax()),
+            Self::Counter(n) => Some(n.syntax()),
+            Self::Tally(n) => Some(n.syntax()),
+            Self::CompareAndSet(n) => Some(n.syntax()),
+            Self::Now(n) => Some(n.syntax()),
+            Self::Raise(n) => Some(n.syntax()),
             Self::Clock(n) => Some(n.syntax()),
             Self::SelfRef(n) => Some(n.syntax()),
             Self::Schedule(n) => Some(n.syntax()),

@@ -19,11 +19,12 @@
 use hird_ast::{AstNode, SourceFile};
 use hird_ir::{
     IrActorDef, IrActorHandler, IrActorInit, IrApp, IrArm, IrBindPat, IrChild, IrChildSpec,
-    IrClock, IrConstructor, IrConstructorPat, IrCrash, IrDecl, IrExpr, IrExternRef, IrField,
-    IrFnDef, IrHandle, IrHandleArm, IrInstall, IrLambda, IrLet, IrList, IrListPat, IrLiteral,
-    IrLiteralPat, IrMatch, IrModule, IrParam, IrPattern, IrRecord, IrRecordField, IrReply,
-    IrRequest, IrSchedule, IrSelf, IrSend, IrSpan, IrSpawn, IrStand, IrSupervise, IrSupervisorDef,
-    IrTuple, IrTuplePat, IrVar, IrWildcardPat, lower_module, pretty_print,
+    IrClock, IrCompareAndSet, IrConstructor, IrConstructorPat, IrCounter, IrCrash, IrDecl, IrExpr,
+    IrExternRef, IrField, IrFnDef, IrHandle, IrHandleArm, IrInstall, IrLambda, IrLet, IrList,
+    IrListPat, IrLiteral, IrLiteralPat, IrMatch, IrModule, IrNow, IrParam, IrPattern, IrRaise,
+    IrRecord, IrRecordField, IrReply, IrRequest, IrSchedule, IrSelf, IrSend, IrSpan, IrSpawn,
+    IrStand, IrSupervise, IrSupervisorDef, IrTally, IrTuple, IrTuplePat, IrVar, IrWildcardPat,
+    lower_module, pretty_print,
 };
 use hird_types::{Effect, EffectRow, RowVar, Type};
 use proptest::prelude::*;
@@ -401,6 +402,28 @@ fn canon_expr(expr: &IrExpr, map: &mut VarMap) -> IrExpr {
         IrExpr::Stand(stand) => IrExpr::Stand(IrStand {
             result_type: canon_type(&stand.result_type, map),
         }),
+        IrExpr::Counter(e) => IrExpr::Counter(IrCounter {
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::Tally(e) => IrExpr::Tally(IrTally {
+            counter: Box::new(canon_expr(&e.counter, map)),
+            delta: Box::new(canon_expr(&e.delta, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::CompareAndSet(e) => IrExpr::CompareAndSet(IrCompareAndSet {
+            counter: Box::new(canon_expr(&e.counter, map)),
+            old: Box::new(canon_expr(&e.old, map)),
+            new: Box::new(canon_expr(&e.new, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::Now(e) => IrExpr::Now(IrNow {
+            clock: Box::new(canon_expr(&e.clock, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::Raise(e) => IrExpr::Raise(IrRaise {
+            error: Box::new(canon_expr(&e.error, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
         IrExpr::Clock(clock) => IrExpr::Clock(IrClock {
             result_type: canon_type(&clock.result_type, map),
         }),
@@ -697,14 +720,22 @@ fn multiple_and_parametric_effects() {
 
 #[test]
 fn handle_block_round_trips() {
-    // Handling the body's `Tool<Repo>` with a logging handler trades it for
-    // `Log`; the arm, the resulting row, and the tool declaration must all
-    // come back unchanged.
+    // Handling the tool preserves the other effects of the body.
     assert_roundtrips(
         "effect Log\n\
          tool Repo : { x: Int } -> Int\n\
-         fn audited(f: Int -> Int ! {Tool<Repo>}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
+         fn audited(f: Int -> Int ! {Tool<Repo>, Log}, logh: { x: Int } -> Int ! {Tally}) -> Int ! {Log} =\n\
            handle { Tool<Repo> -> logh } in f(0)",
+    );
+}
+
+#[test]
+fn handler_operations_round_trip() {
+    assert_roundtrips(
+        "type Failure = Busy\n\
+         fn fresh() -> Counter ! {Counter} = counter()\n\
+         fn claim(c: Counter, clock: Clock) -> Int ! {Tally, Now, Exn<Failure>} =\n\
+           if compare_and_set(c, 0, now(clock)) then tally(c, 0) else raise(Busy)",
     );
 }
 
@@ -801,13 +832,13 @@ fn snapshot_polymorphic_and_extern() {
 
 #[test]
 fn snapshot_handle_block() {
-    // The handled `Tool<Repo>` leaves the row, the handler's `Log` joins it,
+    // The handled `Tool<Repo>` leaves the row, the body's `Log` stays,
     // and the printer re-emits the `handle { … } in …` surface form plus the
     // tool declaration backing the arm.
     let module = lower_src(
         "effect Log\n\
          tool Repo : { x: Int } -> Int\n\
-         fn audited(f: Int -> Int ! {Tool<Repo>}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
+         fn audited(f: Int -> Int ! {Tool<Repo>, Log}, logh: { x: Int } -> Int ! {Tally}) -> Int ! {Log} =\n\
            handle { Tool<Repo> -> logh } in f(0)",
         "Handle",
     );

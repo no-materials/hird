@@ -8,4 +8,4 @@ effect Log
 
 tool Repo : { x: Int } → Int
 
-fn audited(f: Int → Int ! {Tool<Repo>}, logh: { x: Int } → Int ! {Log}) → Int ! {Log} = handle { Tool<Repo> → logh } in f(0)
+fn audited(f: Int → Int ! {Log, Tool<Repo>}, logh: { x: Int } → Int ! {Tally}) → Int ! {Log} = handle { Tool<Repo> → logh } in f(0)

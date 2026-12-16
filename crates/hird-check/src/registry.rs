@@ -11,12 +11,12 @@ use hird_types::{BUILTIN_EFFECTS, Name, Type};
 use crate::ModuleName;
 
 /// The arity of built-in type `name` — `Int`, `Float`, `String`, `List`, the
-/// actor references `Pid` and `ReplyTo`, and the capability `Clock` — or
-/// `None` for any other name. None is an ADT, so no declaration may take
-/// one's name (C0063).
+/// actor references `Pid` and `ReplyTo`, and the capabilities `Clock` and
+/// `Counter` — or `None` for any other name. None is an ADT, so no
+/// declaration may take one's name (C0063).
 pub(crate) fn builtin_type_arity(name: &str) -> Option<usize> {
     match name {
-        "Int" | "Float" | "String" | "Clock" => Some(0),
+        "Int" | "Float" | "String" | "Clock" | "Counter" => Some(0),
         "List" | "Pid" | "ReplyTo" => Some(1),
         _ => None,
     }
@@ -147,11 +147,11 @@ impl Registry {
     }
 
     /// Whether `name` is an opaque capability type: a declared ADT whose
-    /// constructors are module-private, or the built-in `Clock` when no
-    /// declaration shadows it.
+    /// constructors are module-private, or a built-in `Clock` or `Counter`
+    /// when no declaration shadows it.
     pub(crate) fn adt_is_opaque(&self, name: &str) -> bool {
         let Some(info) = self.adts.get(&Name::new(name)) else {
-            return name == "Clock";
+            return matches!(name, "Clock" | "Counter");
         };
         info.constructors
             .iter()

@@ -23,7 +23,9 @@ dispatcher.
   calling process's identity (`Caller@Process`). A handler signals a
   domain failure by throwing `{hird_exn, Error}`: the dispatcher records
   an `{err, Error}` result and rethrows; any other exception is a crash,
-  propagated untouched and unrecorded.
+  propagated untouched and unrecorded. A dispatch inside another handler
+  fails with `{nested_dispatch, Outer, Inner}` before handler lookup or
+  recording. The guard is local to the calling process.
   A live result or error the tool's declared types cannot encode, as from
   an Erlang-bound extern that breaks its promise, crashes the caller with
   `{handler_result, ToolName, Mismatch}` or `{handler_error, ToolName,
@@ -83,7 +85,11 @@ dispatcher.
   its restart budget exhausted — ends the wait as well: the other trees
   are stopped the same way and `await` raises, so the program exits 1.
   It replaces OTP's default signal handler for the node's lifetime.
-- `hird_clock.erl` — the clock capability: `real/0` is what `clock()`
+- `hird_counter_rt.erl` — a shared signed 64-bit counter backed by one
+  atomics slot. `new/0` starts it at zero. Tool handlers call `tally/2`
+  to add and read, and `compare_and_set/3` for conditional updates.
+- `hird_clock.erl` — the clock capability. `now/1` returns wall-clock
+  milliseconds for tool handlers. `real/0` is what `clock()`
   lowers to, and `schedule/4` is `schedule(clock, pid, msg, delay_ms)`:
   `erlang:send_after` into the destination's cast path. The clock value
   carries its implementation; a scheduled message is not cancellable,
@@ -136,6 +142,10 @@ and max latency, and memory for each case:
 - `restart` — lookup latency while a sibling restarts with a 1 s init.
 - `install` — `install_handler/2` replacing a handler, against 0 to
   100k processes.
+- `scoped` — fresh install and restore cycles with 10 to 100k idle
+  processes, comparing persistent terms, ETS and a threaded map. Reports
+  caller time and total time through the literal-area collector returning
+  idle, then measures lookup throughput with 1 and 32 readers.
 
 The scenarios call the runtime as generated code does
 (`hird_tool_dispatch:call/5`, `hird_sup_util:child_pid/2` on a

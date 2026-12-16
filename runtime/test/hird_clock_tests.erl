@@ -48,3 +48,9 @@ negative_delay_is_a_crash_test() ->
 
 only_a_clock_schedules_test() ->
     ?assertError(function_clause, hird_clock:schedule(not_a_clock, self(), tick, 0)).
+
+wall_clock_milliseconds_test() ->
+    Before = erlang:system_time(millisecond),
+    Now = hird_clock:now(hird_clock:real()),
+    ?assert(Before =< Now andalso Now =< erlang:system_time(millisecond)),
+    ?assertError(function_clause, hird_clock:now(not_a_clock)).

@@ -296,3 +296,44 @@ fn f(x: Int) → Int =
           alternative: (sequence_expression
             first: (identifier)
             rest: (identifier)))))))
+
+==================
+Contextual handler operations
+==================
+
+fn f(now: Clock) =
+  let counter = counter() in
+  if compare_and_set(counter, 0, now(now)) then tally(counter, 1)
+  else raise(Busy)
+
+fn g() = counter(1)
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (let_expression
+      (bind_pattern)
+      (counter_expression)
+      (if_expression
+        (compare_and_set_expression
+          (identifier)
+          (integer)
+          (now_expression
+            (identifier)))
+        (tally_expression
+          (identifier)
+          (integer))
+        (raise_expression
+          (type_identifier)))))
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (application
+      (identifier)
+      (parenthesized_expression (integer)))))

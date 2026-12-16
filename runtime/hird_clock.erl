@@ -14,7 +14,7 @@
 %% first tick again from `init`.
 -module(hird_clock).
 
--export([real/0, schedule/4]).
+-export([real/0, now/1, schedule/4]).
 
 -export_type([clock/0]).
 
@@ -24,6 +24,11 @@
 -spec real() -> clock().
 real() ->
     {?MODULE, real}.
+
+%% Wall time in milliseconds since the Unix epoch.
+-spec now(clock()) -> integer().
+now({?MODULE, real}) ->
+    erlang:system_time(millisecond).
 
 %% Delivers `Msg` to `Pid` as a gen_server cast after `DelayMs`
 %% milliseconds. A negative delay is a bug, and crashes.

@@ -3,8 +3,8 @@
 Hirð draws a single, compiler-enforced line between two kinds of failure:
 
 - **Domain errors** are values. A function that can fail with one carries an
-  `Exn<E>` entry in its effect row; the caller handles it with ordinary
-  control flow, and the process keeps running.
+  `Exn<E>` entry in its effect row. A raised error terminates the
+  process if uncaught. Hirð has no catch form yet.
 - **Crashes** are process death. `crash!(msg)` (and its alias `panic!`)
   terminates the process; it propagates as an Erlang exit and is caught only
   by a supervisor, never by ordinary Hirð code.
@@ -39,14 +39,13 @@ appears in the row exactly like any other effect:
 fn parse_config(raw: String) → Config ! {Exn<ParseError>} = ...
 ```
 
-The row is a checked, exhaustive list of the domain errors a function can
-produce. A caller sees `Exn<ParseError>` in the signature and must account for
-it — by handling it, or by letting it flow into its own row. `Exn`-carrying
-code never terminates the process on its own; the error is data that travels
-through normal returns and pattern matches.
+`raise(e)` raises a value of type `E` and contributes `Exn<E>` to the
+row. It never returns and fits any result position. A tool handler may
+raise only its tool's declared error. The dispatcher records that error
+and rethrows it. Replay rethrows the same error without running the
+handler. The caller's row carries `Exn<E>` even under `handle`.
 
-Because a domain error is a value, the ordinary tools apply. An
-`Option`/`Result`-style result is matched:
+For local recovery, return a sum type and match the result.
 
 ```
 fn load(raw: String) → Config = match try_parse(raw) {
@@ -106,19 +105,14 @@ Three consequences of "never returns" shape how `crash!` types and composes:
 
 ## How the two interact with supervision
 
-A supervised actor sits at the boundary. Inside its handlers, domain errors
-are values it can inspect and answer — a `ParseError` from a tool call becomes
-a reply to the requester, and the actor lives on. A crash is the actor
-conceding that it cannot continue: it exits, and its supervisor restarts it
-according to the declared strategy, intensity, and period.
+An uncaught `raise(e)` in a `gen_server` callback ends the actor.
+OTP sees the throw as a `bad_return_value` and applies the supervisor's
+restart policy. These restarts count against the restart budget. A tool
+failure raised as a declared error appears in the audit log and recurs
+on replay. A crash leaves no such record.
 
-This is why the distinction is worth enforcing. The supervisor's restart
-budget is a statement about crashes — "restart this child up to N times in T
-seconds, then give up." If recoverable errors also reached the supervisor as
-exits, that budget would be spent on failures the actor could have handled
-itself, and a burst of ordinary bad input could tear down a healthy tree.
-Keeping domain errors as values means only genuine, unrecoverable failures
-count against the budget.
+To reply to the requester and keep the actor running, return a sum
+type from the tool and match on its constructors.
 
 Resource-level failures that Hirð does not model as values crash the same way
 `crash!` does: out-of-memory, a severed connection, a `request` whose fixed
@@ -131,8 +125,7 @@ Use a **domain error** (`Exn<E>`) when:
 
 - the failure is expected in normal operation (bad input, a miss, a rejected
   request);
-- the caller can plausibly do something useful with it (retry, fall back,
-  report);
+- a tool failure should be recorded and reproduced on replay;
 - you want the failure mode visible in the signature and checked at call
   sites.
 

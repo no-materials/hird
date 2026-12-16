@@ -496,6 +496,9 @@ impl Checker {
             let _ = self.unify_at(&expected, &ty, span);
         }
         let row = self.subst.resolve_row(&row);
+        if self.check_root_effects(&row, span, false).is_err() {
+            return EffectRow::empty();
+        }
         let acquires_only = row.tail().is_none()
             && row
                 .effects()

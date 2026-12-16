@@ -48,6 +48,8 @@ module.exports = grammar({
   conflicts: ($) => [
     // `use M.{a}` and `use M.N` share the `.` after a path segment.
     [$.path],
+    // Only the empty argument list turns `counter` into a built-in.
+    [$._atom, $.counter_expression],
   ],
 
   rules: {
@@ -282,6 +284,11 @@ module.exports = grammar({
         $.request_expression,
         $.reply_expression,
         $.crash_expression,
+        $.raise_expression,
+        $.counter_expression,
+        $.tally_expression,
+        $.compare_and_set_expression,
+        $.now_expression,
         $.binary_expression,
         $.application,
         $.field_expression,
@@ -290,6 +297,9 @@ module.exports = grammar({
 
     _atom: ($) =>
       choice(
+        // These words still name ordinary values outside call position.
+        alias('counter', $.identifier),
+        prec(-1, alias(choice('raise', 'tally', 'compare_and_set', 'now'), $.identifier)),
         $.identifier,
         $.type_identifier,
         $.integer,
@@ -394,6 +404,23 @@ module.exports = grammar({
 
     reply_expression: ($) =>
       seq('reply', '(', field('target', $._expression), ',', field('value', $._expression), ')'),
+
+    raise_expression: ($) => seq('raise', '(', field('error', $._expression), ')'),
+
+    counter_expression: ($) => prec.dynamic(1, seq('counter', '(', ')')),
+
+    tally_expression: ($) =>
+      seq('tally', '(', field('counter', $._expression), ',', field('delta', $._expression), ')'),
+
+    compare_and_set_expression: ($) =>
+      seq(
+        'compare_and_set', '(',
+        field('counter', $._expression), ',',
+        field('old', $._expression), ',',
+        field('new', $._expression), ')',
+      ),
+
+    now_expression: ($) => seq('now', '(', field('clock', $._expression), ')'),
 
     crash_expression: ($) =>
       seq(choice('crash', 'panic'), '!', '(', field('message', $._expression), ')'),

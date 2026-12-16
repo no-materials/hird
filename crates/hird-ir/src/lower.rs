@@ -43,12 +43,12 @@ use hird_types::{Effect, EffectRow, Type};
 
 use crate::ir::{
     IrActorDef, IrActorHandler, IrActorInit, IrApp, IrArm, IrBindPat, IrChild, IrChildSpec,
-    IrClock, IrConstructor, IrConstructorDef, IrConstructorPat, IrCrash, IrDecl, IrExpr,
-    IrExternModule, IrExternRef, IrField, IrFnDef, IrHandle, IrHandleArm, IrInstall, IrLambda,
-    IrLet, IrList, IrListPat, IrLiteral, IrLiteralPat, IrMatch, IrModule, IrParam, IrPattern,
-    IrRecord, IrRecordField, IrReply, IrRequest, IrSchedule, IrSelf, IrSend, IrSpan, IrSpawn,
-    IrStand, IrSupervise, IrSupervisorDef, IrToolDef, IrToolRef, IrTuple, IrTuplePat, IrTypeDef,
-    IrVar, IrWildcardPat, LiteralValue,
+    IrClock, IrCompareAndSet, IrConstructor, IrConstructorDef, IrConstructorPat, IrCounter,
+    IrCrash, IrDecl, IrExpr, IrExternModule, IrExternRef, IrField, IrFnDef, IrHandle, IrHandleArm,
+    IrInstall, IrLambda, IrLet, IrList, IrListPat, IrLiteral, IrLiteralPat, IrMatch, IrModule,
+    IrNow, IrParam, IrPattern, IrRaise, IrRecord, IrRecordField, IrReply, IrRequest, IrSchedule,
+    IrSelf, IrSend, IrSpan, IrSpawn, IrStand, IrSupervise, IrSupervisorDef, IrTally, IrToolDef,
+    IrToolRef, IrTuple, IrTuplePat, IrTypeDef, IrVar, IrWildcardPat, LiteralValue,
 };
 
 /// Lowers one checked module into IR.
@@ -390,6 +390,34 @@ impl Lowerer<'_> {
             Expr::Supervise(supervise) => self.lower_supervise(supervise),
             Expr::Stand(stand) => IrExpr::Stand(IrStand {
                 result_type: self.node_type(stand.syntax()),
+            }),
+            Expr::Counter(e) => IrExpr::Counter(IrCounter {
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::Tally(e) => IrExpr::Tally(IrTally {
+                counter: Box::new(self.lower_expr(&e.counter().expect("missing tally argument"))),
+                delta: Box::new(self.lower_expr(&e.delta().expect("missing tally argument"))),
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::CompareAndSet(e) => IrExpr::CompareAndSet(IrCompareAndSet {
+                counter: Box::new(
+                    self.lower_expr(&e.counter().expect("missing compare_and_set argument")),
+                ),
+                old: Box::new(
+                    self.lower_expr(&e.old_value().expect("missing compare_and_set argument")),
+                ),
+                new: Box::new(
+                    self.lower_expr(&e.new_value().expect("missing compare_and_set argument")),
+                ),
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::Now(e) => IrExpr::Now(IrNow {
+                clock: Box::new(self.lower_expr(&e.clock().expect("missing now argument"))),
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::Raise(e) => IrExpr::Raise(IrRaise {
+                error: Box::new(self.lower_expr(&e.error().expect("missing raise argument"))),
+                result_type: self.node_type(e.syntax()),
             }),
             Expr::Clock(clock) => IrExpr::Clock(IrClock {
                 result_type: self.node_type(clock.syntax()),

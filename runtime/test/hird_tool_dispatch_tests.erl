@@ -25,6 +25,15 @@ registry_fallback_on_map_miss_test() ->
                          hird_tool_dispatch:call(fallback, [], <<"M.f">>, #{}, 41))
         end).
 
+%% The inner tool has no handler. Reject it before lookup, then allow
+%% another dispatch in the same process after the exception unwinds.
+nested_dispatch_precedes_lookup_and_clears_guard_test() ->
+    Nested = fun(_, _) -> hird_tool_dispatch:call(inner, [], <<"M.f">>, #{}, ok) end,
+    Handlers = #{{tool, outer} => Nested, {tool, echo} => fun(A, _) -> A end},
+    ?assertError({nested_dispatch, outer, inner},
+                 hird_tool_dispatch:call(outer, [], <<"M.f">>, Handlers, ok)),
+    ?assertEqual(ok, hird_tool_dispatch:call(echo, [], <<"M.f">>, Handlers, ok)).
+
 unhandled_tool_crashes_test() ->
     ?assertError({unhandled_tool, ghost},
                  hird_tool_dispatch:call(ghost, [], <<"M.f">>, #{}, ok)).

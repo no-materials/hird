@@ -195,8 +195,7 @@ fn golden_audit_log_sequence() {
 // ── the audit sink as a capability ──────────────────────────────
 
 /// The audit sink threads explicitly: emission takes the sink parameter,
-/// and the audited handler's `Audit<AuditSink>` effect stays visible in
-/// the effect row of the function installing it.
+/// and `Audit<AuditSink>` stays visible in the caller's effect row.
 #[test]
 fn audit_sink_is_a_capability() {
     insta::assert_snapshot!(render(&check(include_str!("fixtures/audit_sink.hird"))));

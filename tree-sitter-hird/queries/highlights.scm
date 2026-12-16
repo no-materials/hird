@@ -32,7 +32,7 @@
 
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "Int" "Float" "String" "Bool" "List" "Option" "Pid" "ReplyTo"))
+    "Int" "Float" "String" "Bool" "List" "Option" "Pid" "ReplyTo" "Counter"))
 
 ((type_identifier) @constant.builtin
   (#any-of? @constant.builtin "True" "False"))
@@ -189,6 +189,14 @@
 ] @keyword.coroutine
 
 [
+  "counter"
+  "tally"
+  "compare_and_set"
+  "now"
+] @function.builtin
+
+[
+  "raise"
   "crash"
   "panic"
 ] @keyword.exception

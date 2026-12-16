@@ -151,9 +151,8 @@ pub enum CheckCode {
     /// Retired: raised while `one_for_all` and `rest_for_one` were parsed but
     /// not yet lowered. Never emitted; kept so codes stay stable.
     C0050,
-    /// An `install` arm's handler has a non-empty or open effect row; an
-    /// installed handler runs in arbitrary processes against whatever handler
-    /// map the eventual call site carries, so it must be pure.
+    /// A tool handler has an open row or an effect other than a declared
+    /// error, `Tally` or `Now`. Non-tool installed handlers must be pure.
     C0051,
     /// A `supervise` or `child` expression names a supervisor that is not
     /// declared.
@@ -190,7 +189,7 @@ pub enum CheckCode {
     /// unknown at compile time, so its invocation records have no wire shape.
     C0062,
     /// A type, alias, tool, or message type takes the name of a built-in
-    /// type (`Int`, `Float`, `String`, `List`, `Pid`, `ReplyTo`, `Clock`).
+    /// type (`Int`, `Float`, `String`, `List`, `Pid`, `ReplyTo`, `Clock`, `Counter`).
     C0063,
     /// An extern names no Erlang function (`= "module":"function"`), or its
     /// function name is not a plain Erlang atom.
@@ -210,6 +209,10 @@ pub enum CheckCode {
     /// (`Clock`, `Send`, `Exn`, …): no emitted code runs the arm, so the
     /// effect still happens.
     C0069,
+    /// A handler-only effect escapes into a program entry point.
+    C0070,
+    /// An actor's init or handler performs `Install`.
+    C0071,
 }
 
 /// A secondary source location attached to a diagnostic.

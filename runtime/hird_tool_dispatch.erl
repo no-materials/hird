@@ -9,6 +9,8 @@
 
 -export([call/5]).
 
+-define(ACTIVE_TOOL, '$hird_active_tool').
+
 %% Dispatches one tool call. While the node is replaying
 %% (hird_replay:active/0), every dispatch consults the cursor instead of
 %% resolving a handler — see replayed/5. Otherwise the handler is
@@ -44,6 +46,12 @@
 -spec call(atom(), [hird_types:shape()], binary(), #{term() => fun()},
            term()) -> term().
 call(ToolName, TypeArgs, Site, Handlers, Args) ->
+    %% Replay skips the outer handler, so it could never consume a
+    %% nested record. Reject the call even if an inner handle hides it.
+    case get(?ACTIVE_TOOL) of
+        undefined -> ok;
+        {Outer} -> erlang:error({nested_dispatch, Outer, ToolName})
+    end,
     Process = hird_process:identity(),
     Caller = caller(Site, Process),
     case hird_replay:active() of
@@ -58,6 +66,7 @@ caller(Site, Process) -> <<Site/binary, $@, Process/binary>>.
 %% Live dispatch: resolves and invokes the handler, auditing the outcome.
 live(ToolName, TypeArgs, Caller, Handlers, Args) ->
     Handler = resolve(ToolName, Handlers),
+    put(?ACTIVE_TOOL, {ToolName}),
     try Handler(Args, Handlers) of
         Result ->
             checked(handler_result, ToolName, fun() ->
@@ -70,6 +79,8 @@ live(ToolName, TypeArgs, Caller, Handlers, Args) ->
                 audit(ToolName, TypeArgs, Caller, Args, {err, Error})
             end),
             erlang:raise(throw, {hird_exn, Error}, Stacktrace)
+    after
+        erase(?ACTIVE_TOOL)
     end.
 
 %% Runs `Audit`, attributing a value it cannot encode to the handler as a

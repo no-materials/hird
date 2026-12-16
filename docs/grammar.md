@@ -181,6 +181,11 @@ expr         ::= let_expr
                | supervise_expr
                | stand_expr
                | clock_expr
+               | counter_expr
+               | tally_expr
+               | compare_and_set_expr
+               | now_expr
+               | raise_expr
                | self_expr
                | child_expr
                | send_expr
@@ -216,6 +221,16 @@ stand_expr   ::= 'stand' '(' ')'
 
 clock_expr   ::= 'clock' '(' ')'
 
+counter_expr ::= 'counter' '(' ')'
+
+tally_expr   ::= 'tally' '(' expr ',' expr ')'
+
+compare_and_set_expr ::= 'compare_and_set' '(' expr ',' expr ',' expr ')'
+
+now_expr     ::= 'now' '(' expr ')'
+
+raise_expr   ::= 'raise' '(' expr ')'
+
 self_expr    ::= 'self' '(' ')'
 
 child_expr   ::= 'child' '(' IDENT ',' IDENT ')'
@@ -246,7 +261,9 @@ arguments; `request` takes two, plus an optional third (the timeout in
 milliseconds); `schedule` takes four (clock, destination, message, delay
 in milliseconds). `stand`, `clock`, and `self` take none. `clock` is
 contextual: it is the form only as `clock()`, and an ordinary identifier
-elsewhere (so `clock: Clock` is a legal parameter).
+elsewhere (so `clock: Clock` is a legal parameter). `counter()` follows
+the same rule. `raise`, `tally`, `compare_and_set` and `now` are
+contextual when followed by `(`.
 
 `crash!` (and its alias `panic!`) is the divergent primitive: it takes a
 single `String` message, never returns, and propagates as a process exit to
@@ -407,7 +424,8 @@ See `hird-lex` crate for the authoritative implementation. Summary:
   `tool`, `handle`, `install`, `spawn`, `supervise`, `stand`, `self`,
   `child`, `send`, `request`, `schedule`, `reply`, `crash`, `panic`, `use`,
   `module`, `pub`, `opaque`, `extern`, `if`, `then`, `else`, `in`. (`as`,
-  `alias`, and `clock` are contextual, not reserved.)
+  `alias`, `clock`, `counter`, `tally`, `compare_and_set`, `now`, and
+  `raise` are contextual.)
 - **Identifiers**: ASCII alphanumeric + underscore, canonical naming enforced
   (snake_case for values, PascalCase for types)
 - **Literals**: integers, floats, double-quoted strings with escape sequences

@@ -1588,6 +1588,22 @@ fn expr_refs(expr: &IrExpr, out: &mut BTreeSet<String>) {
             out.insert(e.supervisor.clone());
         }
         IrExpr::Stand(_) | IrExpr::Clock(_) | IrExpr::SelfRef(_) => {}
+        IrExpr::Counter(_) => {}
+        IrExpr::Tally(e) => {
+            expr_refs(&e.counter, out);
+            expr_refs(&e.delta, out);
+        }
+        IrExpr::CompareAndSet(e) => {
+            expr_refs(&e.counter, out);
+            expr_refs(&e.old, out);
+            expr_refs(&e.new, out);
+        }
+        IrExpr::Now(e) => {
+            expr_refs(&e.clock, out);
+        }
+        IrExpr::Raise(e) => {
+            expr_refs(&e.error, out);
+        }
         IrExpr::Schedule(e) => {
             expr_refs(&e.clock, out);
             expr_refs(&e.pid, out);

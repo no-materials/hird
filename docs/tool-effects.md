@@ -121,29 +121,37 @@ handle {
 } in planner_main(config)
 ```
 
-The handler must be a function from the tool's input record to its output
-type; the checker enforces this against the tool's declared signature, and
-a mismatched handler is a compile error. The handler's own effect row is
-not constrained — a mock may be pure even when the tool declares a
-trailing row. The block's row is the body's effects minus the handled
-effects plus the handlers' own effects — so replacing a tool with a pure
-mock *removes* `Tool<…>` from the row, and replacing it with a logging
-implementation *trades* it for the logger's effects. Standard patterns:
+A tool handler takes the tool's input record and returns its output
+type (C0034). In `handle` and `install` its effect row must be closed.
+It may be pure or carry any combination of the following (C0051).
 
-- **Mocking**: handle `Tool<X>` with a pure function; tests run without
-  the external service and the enclosing code becomes pure.
-- **Dry-run**: handle mutating tools with recorders that return canned
-  results, leaving read-only tools live.
-- **Audit interception**: wrap the real implementation with one that also
-  emits an invocation record (below).
-- **Replay**: substitute a handler that reads a log instead of executing
-  (below).
+- `Exn<E>` if the tool declares it. `raise(e)` throws the error value.
+  The dispatcher records it under `err` and rethrows it. Replay rethrows
+  the same error.
+- `Tally` for `tally(counter, delta)` and `compare_and_set(counter, old, new)`.
+- `Now` for `now(clock)`, the wall time in milliseconds since the Unix epoch.
+
+Create resources with `counter()` and `clock()` outside the handler and
+capture them in a lambda. A counter starts at zero. Adding zero reads it.
+The [phrasebook](../phrasebook.md#tool-handler-effects) shows a meter.
+
+`handle` removes the handled `Tool<…>` from the body row. `install` adds
+`Install` and leaves the body's effects intact. In both cases the tool
+call still carries its declared error. Evaluating a handler expression
+counts toward the enclosing row, but running that handler contributes
+no extra effects. Only a tool handler can observe counter state or read
+time. These operations cannot reach `main`, actor callbacks or child
+start arguments (C0070). Only `main` and its helpers may install handlers
+(C0071 in actor callbacks).
+
+Replay skips the handler entirely. To keep the stream replayable, a
+dispatch inside a running handler fails with
+`{nested_dispatch, Outer, Inner}` before lookup or recording. This also
+covers calls hidden behind another `handle` in the same process.
 
 ### Real tools: Erlang-bound externs
 
-A handler written in Hirð is pure, so it can only mock. A real
-implementation is an Erlang function, bound by an extern and used as the
-tool's handler:
+An extern binds an Erlang function for use as a tool handler.
 
 ```
 extern module "files.erl"
@@ -171,8 +179,7 @@ fn main() → () ! {Exn<FileError>} =
   live run, and served from the log on a replay, where the Erlang
   function never runs.
 - An extern's row is at most one `Exn<E>` (C0067), and the tool must
-  declare it (C0068). That `Exn` is the one exception to `install`'s
-  pure-handler rule.
+  declare it (C0068).
 
 The Erlang function takes the tool's argument value and returns its
 result, in the generated code's value mapping. Records are maps with atom
@@ -205,10 +212,9 @@ complete example.
 
 ### The audit sink is a capability
 
-Where invocation records go is not ambient configuration. The sink is an
-opaque capability value (`AuditSink`), passed in like any other
-capability, and emission is a handler *wrapping* the tool effect — visible
-in the effect row, never implicit in tool dispatch:
+The runtime records each dispatch automatically. A program that also
+emits its own audit events can take an explicit sink and emit before
+calling the tool. Both effects stay visible in the caller's row.
 
 ```
 fn audited_read(
@@ -220,8 +226,7 @@ fn audited_read(
 
 fn plan_audited(sink: AuditSink, emit: …, p: Path)
   → RepoState ! {Audit<sink>, Tool<ReadRepo>} =
-  handle { Tool<ReadRepo> → λargs → audited_read(sink, emit, args) } in
-    read_repo({ path: p })
+  audited_read(sink, emit, { path: p })
 ```
 
 `Audit<sink>` is a capability effect: it carries the sink parameter's
@@ -589,5 +594,5 @@ in sight.
   does, and Erlang that messages the program's processes or calls its
   generated functions leaves no record.
 - A Hirð wrapper around an extern (a retry, a meter, a cache) is not
-  expressible: an extern cannot be called, and installed handlers are
-  pure. Erlang libraries outside OTP are not built.
+  expressible because an extern cannot be called directly. Erlang
+  libraries outside OTP are not built.

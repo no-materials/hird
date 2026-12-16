@@ -492,6 +492,7 @@ impl Checker {
         let span = expr_span(&body, self.source_id);
         self.unify_at(&info.state, &body_ty, span)?;
         self.check_effect_row(&info.init_row, &inferred, span);
+        let _ = self.check_root_effects(&inferred, span, true);
         Ok(())
     }
 
@@ -601,6 +602,7 @@ impl Checker {
         self.unify_at(&next_ty, &body_ty, body_span)?;
         if let Ok(declared) = declared {
             self.check_effect_row(&declared, &inferred, body_span);
+            let _ = self.check_root_effects(&inferred, body_span, true);
         }
         Ok(())
     }

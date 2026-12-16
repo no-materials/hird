@@ -122,6 +122,11 @@ fn expr_prec(expr: &IrExpr) -> u8 {
         IrExpr::Spawn(_)
         | IrExpr::Supervise(_)
         | IrExpr::Stand(_)
+        | IrExpr::Counter(_)
+        | IrExpr::Tally(_)
+        | IrExpr::CompareAndSet(_)
+        | IrExpr::Now(_)
+        | IrExpr::Raise(_)
         | IrExpr::Clock(_)
         | IrExpr::SelfRef(_)
         | IrExpr::Child(_)
@@ -468,6 +473,28 @@ fn collect_expr_effects(expr: &IrExpr, out: &mut BTreeMap<String, usize>) {
         // are built in and need no declaration; only their operands can name
         // effects worth declaring.
         IrExpr::Supervise(_) | IrExpr::Stand(_) | IrExpr::Clock(_) | IrExpr::SelfRef(_) => {}
+        IrExpr::Counter(e) => {
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::Tally(e) => {
+            collect_expr_effects(&e.counter, out);
+            collect_expr_effects(&e.delta, out);
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::CompareAndSet(e) => {
+            collect_expr_effects(&e.counter, out);
+            collect_expr_effects(&e.old, out);
+            collect_expr_effects(&e.new, out);
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::Now(e) => {
+            collect_expr_effects(&e.clock, out);
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::Raise(e) => {
+            collect_expr_effects(&e.error, out);
+            collect_type_effects(&e.result_type, out);
+        }
         IrExpr::Schedule(schedule) => {
             collect_expr_effects(&schedule.clock, out);
             collect_expr_effects(&schedule.pid, out);
@@ -924,6 +951,33 @@ impl Printer {
                 self.push(")");
             }
             IrExpr::Stand(_) => self.push("stand()"),
+            IrExpr::Counter(_) => self.push("counter()"),
+            IrExpr::Tally(e) => {
+                self.push("tally(");
+                self.expr(&e.counter, PREC_LOW);
+                self.push(", ");
+                self.expr(&e.delta, PREC_LOW);
+                self.push(")");
+            }
+            IrExpr::CompareAndSet(e) => {
+                self.push("compare_and_set(");
+                self.expr(&e.counter, PREC_LOW);
+                self.push(", ");
+                self.expr(&e.old, PREC_LOW);
+                self.push(", ");
+                self.expr(&e.new, PREC_LOW);
+                self.push(")");
+            }
+            IrExpr::Now(e) => {
+                self.push("now(");
+                self.expr(&e.clock, PREC_LOW);
+                self.push(")");
+            }
+            IrExpr::Raise(e) => {
+                self.push("raise(");
+                self.expr(&e.error, PREC_LOW);
+                self.push(")");
+            }
             IrExpr::Clock(_) => self.push("clock()"),
             IrExpr::SelfRef(_) => self.push("self()"),
             IrExpr::Schedule(schedule) => {

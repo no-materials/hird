@@ -150,7 +150,7 @@ const REPO: &str = "type Path = Path(String)\n\
 
 const AUDITED: &str = "effect Log\n\
      tool Repo : { x: Int } -> Int\n\
-     fn audited(f: Int -> Int ! {Tool<Repo>}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
+     fn audited(f: Int -> Int ! {Tool<Repo>, Log}, logh: { x: Int } -> Int ! {Tally}) -> Int ! {Log} =\n\
        handle { Tool<Repo> -> logh } in f(0)";
 
 const MULTI: &str = "effect Log\n\
@@ -514,7 +514,7 @@ fn alias_typed_tool_emits_identical_erlang() {
     let aliased = emit_joined(
         "effect Log type alias RepoArgs = { x: Int }\n\
          tool Repo : RepoArgs -> Int\n\
-         fn audited(f: Int -> Int ! {Tool<Repo>}, logh: RepoArgs -> Int ! {Log}) -> Int ! {Log} =\n\
+         fn audited(f: Int -> Int ! {Tool<Repo>, Log}, logh: RepoArgs -> Int ! {Tally}) -> Int ! {Log} =\n\
            handle { Tool<Repo> -> logh } in f(0)",
         "Audited",
     );

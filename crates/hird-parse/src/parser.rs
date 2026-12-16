@@ -1262,15 +1262,23 @@ impl<'src, 'tok> Parser<'src, 'tok> {
             SyntaxKind::SPAWN_KW => self.parse_spawn_expr(),
             SyntaxKind::SUPERVISE_KW => self.parse_supervise_expr(),
             SyntaxKind::STAND_KW => self.parse_nullary_form(SyntaxKind::STAND_EXPR),
-            // `clock` is contextual (like `as`): the form only as `clock()`,
-            // an ordinary identifier elsewhere, so `clock: Clock` stays a
-            // natural parameter name.
-            SyntaxKind::IDENT
-                if self.at_contextual("clock")
-                    && self.nth(1) == SyntaxKind::L_PAREN
-                    && self.nth(2) == SyntaxKind::R_PAREN =>
-            {
-                self.parse_nullary_form(SyntaxKind::CLOCK_EXPR);
+            // Contextual call forms remain ordinary names outside call position.
+            SyntaxKind::IDENT if self.nth(1) == SyntaxKind::L_PAREN => {
+                match self.current_ident_text() {
+                    "clock" if self.nth(2) == SyntaxKind::R_PAREN => {
+                        self.parse_nullary_form(SyntaxKind::CLOCK_EXPR);
+                    }
+                    "counter" if self.nth(2) == SyntaxKind::R_PAREN => {
+                        self.parse_nullary_form(SyntaxKind::COUNTER_EXPR);
+                    }
+                    "tally" => self.parse_call_form(SyntaxKind::TALLY_EXPR, 2, 0),
+                    "compare_and_set" => {
+                        self.parse_call_form(SyntaxKind::COMPARE_AND_SET_EXPR, 3, 0);
+                    }
+                    "now" => self.parse_call_form(SyntaxKind::NOW_EXPR, 1, 0),
+                    "raise" => self.parse_call_form(SyntaxKind::RAISE_EXPR, 1, 0),
+                    _ => self.parse_atom_expr(),
+                }
             }
             SyntaxKind::SELF_KW => self.parse_nullary_form(SyntaxKind::SELF_EXPR),
             SyntaxKind::CHILD_KW => self.parse_child_expr(),
@@ -1460,7 +1468,11 @@ impl<'src, 'tok> Parser<'src, 'tok> {
     /// to `optional` more, wrapped in `node`.
     fn parse_call_form(&mut self, node: SyntaxKind, required: usize, optional: usize) {
         self.start_node(node);
-        self.bump();
+        if self.at(SyntaxKind::IDENT) {
+            self.bump_as(SyntaxKind::BUILTIN_KW);
+        } else {
+            self.bump();
+        }
         self.expect(SyntaxKind::L_PAREN);
         for i in 0..required {
             if i > 0 {

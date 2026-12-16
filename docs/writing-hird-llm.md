@@ -32,8 +32,8 @@ subsumption.
 
 **Only user effect heads need declarations.** `Tool<…>`, `Send<…>`,
 `Await<…>`, `Spawn<…>`, `Schedule<…>`, `Exn<…>`, `Install`, `Supervise`,
-`Stand`, and `Clock` are built in; a row may name them in any module, and
-an `effect` declaration of one is redundant (warning C0056). A head of
+`Stand`, `Clock`, `Counter`, `Tally` and `Now` are built in. Declaring
+one with `effect` is redundant (warning C0056). A head of
 your own (`Audit<t>`, `Log`) must be declared: `effect Audit<t>`.
 
 **Expression-oriented, no blocks.** Every body is one bare expression
@@ -80,12 +80,16 @@ actor state read as `st.field` and rebuilt as
 creates the `Tool<Name>` effect and a callable `name` function. Tool
 signatures must be wire-representable (no function types, opaque
 capabilities, or process references), and each call of a generic tool
-must fix its type parameters to concrete types. Implementations come from `handle` blocks (lexical,
-discharges the effect) or `install` blocks (runtime registry, for
-spawned/supervised actors; handlers must be pure; does not discharge
-the body's row). Handler maps never cross a process boundary: a
-`handle` block wrapped around `spawn`/`supervise` does nothing for
-the spawned actor — use `install`.
+must fix its type parameters to concrete types. A lexical `handle`
+discharges the tool effect. Handler maps never cross a process boundary.
+For spawned or supervised actors, use `install` from `main` or its helpers.
+It populates the registry and preserves the body's effects.
+
+**Tool handler effects.** Capture a `counter()` or `clock()` outside the
+handler. Inside, `tally(c, n)` adds and returns the new count,
+`compare_and_set(c, old, new)` updates conditionally and returns `Bool`,
+`now(clock)` reads wall-clock milliseconds and `raise(e)` raises the
+tool's declared error. Replay skips the handler.
 
 **Real implementations are Erlang externs.** `extern module "x.erl"`
 declares a hand-written Erlang source next to the program, and
@@ -96,8 +100,9 @@ declares.
 
 **Entry point.** `hird run` requires exactly one `fn main() → ()`
 with no parameters and no residual `Tool<…>` in its row. `Install`,
-`Supervise`, `Stand`, `Clock`, `Send`, `Await` may remain. A program halts when
-`main` returns, supervision trees included; end `main` with `stand()`
+`Supervise`, `Stand`, `Clock`, `Counter`, `Send`, `Await` may remain.
+A program halts when `main` returns, supervision trees included.
+End `main` with `stand()`
 (effect `Stand`) to keep it up until Ctrl-C or SIGTERM, which shuts the
 trees down and syncs the audit stream first. A tree that exhausts its
 restart budget ends the stand too: the other trees stop and the program
@@ -208,7 +213,9 @@ against a draft with five typical mistakes and pins it as a test.
 | Constructing or destructuring an opaque capability outside its module | C0022 / C0021 |
 | `Tool<X>` arm where `X` is not a declared tool | C0033 |
 | Handler whose type does not match the tool's signature | C0034 (non-function handler: C0031) |
-| Effectful handler in an `install` block | C0051 — installed handlers must be pure |
+| Open or forbidden tool handler row | C0051 — only `Tally`, `Now` and the tool's declared `Exn<E>` are allowed |
+| `Tally` or `Now` reaches `main`, an actor or child start arguments | C0070 — move the operation into a tool handler |
+| `Install` reaches an actor | C0071 — install from `main` |
 | A `handle` or `install` arm over `Clock`, `Send`, `Exn<E>`, or another built-in head but `Tool` | C0069 — no handler runs for it; arms name a `Tool<…>` or a user-declared effect |
 | An extern without `= "module":"function"`, or with a function name that is not a plain atom | C0064 |
 | A binding to a module no `extern module` in the file declares, or a bad `extern module` path | C0065 — a relative `.erl` path whose file name is a plain, non-`hird_` module |

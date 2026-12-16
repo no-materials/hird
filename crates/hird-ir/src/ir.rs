@@ -373,6 +373,16 @@ pub enum IrExpr {
     Supervise(IrSupervise),
     /// `stand()`
     Stand(IrStand),
+    /// `counter()`
+    Counter(IrCounter),
+    /// `tally(counter, delta)`
+    Tally(IrTally),
+    /// `compare_and_set(counter, old, new)`
+    CompareAndSet(IrCompareAndSet),
+    /// `now(clock)`
+    Now(IrNow),
+    /// `raise(error)`
+    Raise(IrRaise),
     /// `clock()`
     Clock(IrClock),
     /// `self()`
@@ -487,7 +497,7 @@ pub struct IrHandle {
     /// The handled body.
     pub body: Box<IrExpr>,
     /// The block's effect row: the body's effects minus the handled effects,
-    /// plus the handlers' own effects.
+    /// plus effects of evaluating arms and running non-tool handlers.
     #[serde(serialize_with = "serialize_effect_row")]
     pub effect_row: EffectRow,
     /// The block's value type (the body's type).
@@ -509,7 +519,7 @@ pub struct IrHandleArm {
 /// An `install { effect → handler, … } in body` block: registry-backed
 /// default handlers with dynamic extent.
 ///
-/// Each arm binds an effect to a pure handler installed in the runtime's
+/// Each arm binds an effect to a handler installed in the runtime's
 /// process-independent default registry for the extent of the body (and
 /// restored afterwards); spawned actors' tool calls resolve through that
 /// registry. Nothing is handled lexically, so the body's effects all remain
@@ -520,7 +530,7 @@ pub struct IrInstall {
     pub arms: Vec<IrHandleArm>,
     /// The body the handlers are installed for.
     pub body: Box<IrExpr>,
-    /// The block's effect row: the body's effects plus `Install`.
+    /// The body's effects plus `Install` and the effects of evaluating arms.
     #[serde(serialize_with = "serialize_effect_row")]
     pub effect_row: EffectRow,
     /// The block's value type (the body's type).
@@ -559,6 +569,60 @@ pub struct IrSupervise {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IrStand {
     /// The expression's type: unit.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Creates a zeroed counter.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrCounter {
+    /// The expression's type is Counter.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Adds a delta and returns the new count.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrTally {
+    /// The `counter` argument.
+    pub counter: Box<IrExpr>,
+    /// The `delta` argument.
+    pub delta: Box<IrExpr>,
+    /// The expression's type is Int.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Replaces the expected count and reports success.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrCompareAndSet {
+    /// The `counter` argument.
+    pub counter: Box<IrExpr>,
+    /// The `old` argument.
+    pub old: Box<IrExpr>,
+    /// The `new` argument.
+    pub new: Box<IrExpr>,
+    /// The expression's type is Bool.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Reads wall-clock milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrNow {
+    /// The `clock` argument.
+    pub clock: Box<IrExpr>,
+    /// The expression's type is Int.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Raises a domain error.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrRaise {
+    /// The `error` argument.
+    pub error: Box<IrExpr>,
+    /// The expression's type is the surrounding result type.
     #[serde(serialize_with = "serialize_type")]
     pub result_type: Type,
 }

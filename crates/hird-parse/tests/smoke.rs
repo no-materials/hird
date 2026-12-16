@@ -1011,6 +1011,24 @@ fn recovery_terminates_and_stays_lossless() {
 }
 
 #[test]
+fn handler_forms_are_contextual() {
+    for (name, args, node) in [
+        ("counter", "", "COUNTER_EXPR"),
+        ("tally", "c, 1", "TALLY_EXPR"),
+        ("compare_and_set", "c, 0, 1", "COMPARE_AND_SET_EXPR"),
+        ("now", "clock", "NOW_EXPR"),
+        ("raise", "Busy", "RAISE_EXPR"),
+    ] {
+        let call = format!("fn f() = {name}({args})");
+        assert!(hird_parse::parse(&call, 0).is_ok());
+        assert!(render_cst(&call).contains(node));
+        let binding = format!("fn f({name}: Int) = {name}");
+        assert!(hird_parse::parse(&binding, 0).is_ok());
+        assert!(!render_cst(&binding).contains(node));
+    }
+}
+
+#[test]
 fn clock_expr() {
     insta::assert_snapshot!(render_cst("fn go() = clock()"));
 }

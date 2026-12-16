@@ -1318,6 +1318,9 @@ impl Checker {
         // The body's inferred effects must equal the declared row.
         if let Ok(declared) = declared {
             self.check_effect_row(&declared, &inferred, span);
+            if decl.name() == Some("main") {
+                let _ = self.check_root_effects(&inferred, span, false);
+            }
         }
         Ok(Some(SignatureRows { vars, span }))
     }
@@ -1404,6 +1407,9 @@ impl Checker {
         // omits its effects fails the equality check.
         if let Ok(declared) = declared {
             self.check_effect_row(&declared, &inferred, span);
+            if decl.name() == Some("main") {
+                let _ = self.check_root_effects(&inferred, span, false);
+            }
         }
         // The scheme carries the inferred row, generalised alongside the type.
         let fn_ty = Type::func_eff(param_tys, body_ty, inferred);
@@ -1533,7 +1539,7 @@ impl Checker {
 
     /// The span of the application that introduced an effect equal (by resolved
     /// form) to `effect`, from the current body's provenance.
-    fn intro_span(&self, effect: &Effect) -> Option<Span> {
+    pub(crate) fn intro_span(&self, effect: &Effect) -> Option<Span> {
         let target = self.resolve_effect(effect);
         self.current_prov
             .iter()

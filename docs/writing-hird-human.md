@@ -203,8 +203,8 @@ fn map(f: a → b ! {r}, xs: List<a>) → List<b> ! {r} = ...
 
 User effect heads are declared like types (`effect Log`,
 `effect Audit<t>`). The heads the compiler knows — `Tool`, `Send`, `Await`,
-`Spawn`, `Schedule`, `Exn`, `Install`, `Supervise`, `Stand`, `Clock` — are
-built in and need no declaration.
+`Spawn`, `Schedule`, `Exn`, `Install`, `Supervise`, `Stand`, `Clock`, `Counter`,
+`Tally` and `Now` — are built in and need no declaration.
 
 ### Tools
 
@@ -222,10 +222,8 @@ wire-representable: no function types, no opaque capabilities, no
 process references. A generic tool like `LLMCall` is recorded at the
 types each call fixes, so every call must fix `t` to a concrete type.
 
-Tools have no "real" implementation in the language — implementations
-are always supplied by handlers, which makes mocking, dry-running,
-and auditing the default rather than an afterthought. A handler written
-in Hirð is pure, so a real implementation is Erlang: an `extern` binds
+Handlers supply tool implementations, so tests can substitute mocks
+without changing the caller. For external I/O, an `extern` binds
 an Erlang function from a source the program declares, and can only be
 installed as a tool's handler, so its calls are recorded and replay
 like any other:
@@ -258,11 +256,13 @@ handle {
 Handler maps never cross a process boundary. Spawned and supervised
 actors resolve tool calls through the runtime *registry* instead,
 populated by `install { … } in body`: entries are visible to all
-processes for the body's dynamic extent, then restored. Installed
-handlers must be pure, except that an extern may carry the one `Exn`
-its tool declares. `install` adds `Install` to the row and does
-not discharge the body's tool effects — the handlers run later, in
-whatever process calls the tool.
+processes for the body's dynamic extent, then restored. Install from
+`main` or its helpers. A tool handler in either block may raise the
+tool's declared error with `raise(e)`, operate a captured counter
+(`Tally`), or read a captured clock (`Now`). Replay skips the handler
+and serves the recorded result or error. `install` adds `Install` and
+preserves the body's tool effects. The handlers run later, in whatever
+process calls the tool.
 
 ## Actors and supervision
 
@@ -372,9 +372,8 @@ supervised planner driven end to end by `hird run`.
 Hirð splits failure into two kinds and never blurs them:
 
 - **Domain errors** are values, tracked as `Exn<E>` in the effect row
-  (`Exn<ParseError>`). The row is the checked, exhaustive list of a
-  function's recoverable failures; a row without `Exn` cannot produce
-  one.
+  (`Exn<ParseError>`). An uncaught `raise(e)` ends the process. Use a
+  sum type and `match` for errors the caller should recover from locally.
 - **Crashes** are process deaths: `crash!("msg")` (alias `panic!`),
   request timeouts, resource failures. They are not in the row and
   cannot be caught by Hirð code — the supervisor restarts the

@@ -529,7 +529,7 @@ fn handle_block_lowers_to_handle_node() {
     let module = lower(
         "effect Log\n\
          tool Repo : { x: Int } -> Int\n\
-         fn audited(f: Int -> Int ! {Tool<Repo>}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
+         fn audited(f: Int -> Int ! {Tool<Repo>, Log}, logh: { x: Int } -> Int ! {Tally}) -> Int ! {Log} =\n\
            handle { Tool<Repo> -> logh } in f(0)",
         "Handle",
     );
@@ -541,7 +541,7 @@ fn handle_block_lowers_to_handle_node() {
     assert_eq!(h.arms.len(), 1);
     assert_eq!(format!("{}", h.arms[0].effect), "Tool<Repo>");
     assert!(matches!(&h.arms[0].handler, IrExpr::Var(v) if v.name == "logh"));
-    // The block's row: `Tool<Repo>` is handled away, the handler's `Log` joins.
+    // The block's row: `Tool<Repo>` is handled away, `Log` remains and `Tally` stays local.
     assert_eq!(format!("{}", h.effect_row), "{Log}");
     // The handled body is the call `f(0)`, and the block's value is its body's.
     assert!(matches!(h.body.as_ref(), IrExpr::App(_)));
@@ -549,11 +549,30 @@ fn handle_block_lowers_to_handle_node() {
 }
 
 #[test]
+fn handler_construction_is_part_of_the_block_row() {
+    let module = lower(
+        "tool Read : { n: Int } -> Int\n\
+         fn make(c: Counter) -> ({ n: Int }) -> Int ! {Tally} = \\a -> tally(c, 1)\n\
+         fn local() -> Int ! {Counter} = handle { Tool<Read> -> make(counter()) } in read({ n: 1 })\n\
+         fn shared() -> () ! {Counter, Install} = install { Tool<Read> -> make(counter()) } in ()",
+        "Construction",
+    );
+    let IrExpr::Handle(h) = &fn_named(&module, "local").body else {
+        panic!("expected handle");
+    };
+    assert_eq!(h.effect_row.to_string(), "{Counter}");
+    let IrExpr::Install(i) = &fn_named(&module, "shared").body else {
+        panic!("expected install");
+    };
+    assert_eq!(i.effect_row.to_string(), "{Counter, Install}");
+}
+
+#[test]
 fn handle_block_json_snapshot() {
     let module = lower(
         "effect Log\n\
          tool Repo : { x: Int } -> Int\n\
-         fn audited(f: Int -> Int ! {Tool<Repo>}, logh: { x: Int } -> Int ! {Log}) -> Int ! {Log} =\n\
+         fn audited(f: Int -> Int ! {Tool<Repo>, Log}, logh: { x: Int } -> Int ! {Tally}) -> Int ! {Log} =\n\
            handle { Tool<Repo> -> logh } in f(0)",
         "Handle",
     );

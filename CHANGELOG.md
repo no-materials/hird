@@ -12,6 +12,12 @@ schedule and is not covered by these entries.
 
 ### Added
 
+- **State and time in tool handlers.** Capture a `counter()` or `clock()`
+  in an installed or lexical handler. `tally` and `compare_and_set`
+  operate on a shared signed 64-bit counter. `now` reads wall-clock
+  milliseconds. `raise(e)` raises a domain error that dispatch records
+  and replay rethrows. Replay skips the handler and its state changes.
+
 - **Real tool implementations in Erlang.** Every tool had to be handled
   by a pure Hirð function, so no program could reach a real service: an
   `extern fn` named no foreign function and compiled to a stub that
@@ -209,6 +215,13 @@ schedule and is not covered by these entries.
   process fed by independent senders can still diverge.
 
 ### Changed
+
+- **Tool handlers have restricted effects.** In `handle` and `install`,
+  C0051 requires a closed row containing only the tool's declared error,
+  `Tally` and `Now`. C0070 keeps handler-only operations out of `main`,
+  actors and child start arguments. C0071 rejects `Install` in actors.
+  A nested tool call hidden by another `handle` now fails with
+  `nested_dispatch` before either call writes an audit record.
 
 - **An extern must be bound, and is never called directly.** An
   `extern fn` without `= "module":"function"` is C0064, and a call to one,

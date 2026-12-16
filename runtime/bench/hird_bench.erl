@@ -40,7 +40,8 @@ scenarios() ->
      {"replay", fun hird_bench_replay:replay/1},
      {"child", fun hird_bench_sup:child/1},
      {"restart", fun hird_bench_sup:restart/1},
-     {"install", fun hird_bench_handlers:install/1}].
+     {"install", fun hird_bench_handlers:install/1},
+     {"scoped", fun hird_bench_handlers:scoped/1}].
 
 %% `<scenario> [--quick]`, `--quick` in any position.
 parse(["--quick" | Rest], _Quick) ->
