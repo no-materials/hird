@@ -13,7 +13,7 @@
 -module(hird_types).
 
 -export([encode_invocation/2, decode_invocation/3, decode_tool/2,
-         decode_caller/2]).
+         decode_caller/2, check_result/4]).
 
 -type shape() ::
     unit | int | float | string | bool
@@ -132,7 +132,63 @@ value({record, Fields} = Shape, Types, Map) when is_map(Map) ->
                 value(FieldShape, Types, maps:get(Label, Map))]
                || {Label, FieldShape} <- Fields],
     [${, join(Encoded), $}];
-value({adt, Name, Params}, Types, V) ->
+value({adt, _, _} = Shape, Types, V) ->
+    {WireName, Instantiated, Fields} = constructor(Shape, Types, V),
+    [<<"{\"ctor\":">>, string(WireName), <<",\"args\":[">>,
+     join(zip(Instantiated, Fields, Types)), <<"]}">>];
+value(Shape, _Types, V) ->
+    erlang:error({unencodable, Shape, V}).
+
+%% Validate only the result of a wrapped extern. No record, JSON fragments
+%% or timestamp are needed before the wrapper sees the value.
+-spec check_result(atom(), [shape()], term(), table()) -> ok.
+check_result(Tool, TypeArgs, Value, #{tools := Tools, types := Types}) ->
+    is_map_key(Tool, Tools) orelse erlang:error({unknown_tool, Tool}),
+    #{params := N, result := Shape} = maps:get(Tool, Tools),
+    length(TypeArgs) =:= N orelse erlang:error({type_args, Tool, TypeArgs}),
+    case TypeArgs of
+        [] -> check(Shape, Types, Value);
+        _ -> check(subst(Shape, TypeArgs), Types, Value)
+    end.
+
+check(unit, _, ok) -> ok;
+check(int, _, I) when is_integer(I) -> ok;
+check(float, _, F) when is_float(F) -> ok;
+check(string, _, S) when is_binary(S) -> ok;
+check(bool, _, B) when is_boolean(B) -> ok;
+check({list, _} = Shape, Types, L) when is_list(L) ->
+    check_list(Shape, Types, L, L);
+check({tuple, Shapes}, Types, T)
+        when is_tuple(T), tuple_size(T) =:= length(Shapes) ->
+    check_fields(Shapes, tuple_to_list(T), Types);
+check({record, Fields} = Shape, Types, Map) when is_map(Map) ->
+    lists:foreach(fun({Label, S}) ->
+        case maps:find(Label, Map) of
+            {ok, V} -> check(S, Types, V);
+            error -> erlang:error({unencodable, Shape, Map})
+        end
+    end, Fields);
+check({adt, _, _} = Shape, Types, V) ->
+    {_, Shapes, Fields} = constructor(Shape, Types, V),
+    check_fields(Shapes, Fields, Types);
+check(Shape, _, V) ->
+    erlang:error({unencodable, Shape, V}).
+
+%% An improper tail invalidates the whole list.
+check_list(_, _, [], _) -> ok;
+check_list({list, Elem} = Shape, Types, [V | Vs], L) ->
+    check(Elem, Types, V),
+    check_list(Shape, Types, Vs, L);
+check_list(Shape, _, _, L) ->
+    erlang:error({unencodable, Shape, L}).
+
+check_fields([], [], _) -> ok;
+check_fields([S | Ss], [V | Vs], Types) ->
+    check(S, Types, V),
+    check_fields(Ss, Vs, Types).
+
+%% Checking and encoding share constructor selection and instantiation.
+constructor({adt, Name, Params}, Types, V) ->
     Ctors = case ctors(Name, Types) of
         {ok, Cs} -> Cs;
         error -> erlang:error({unknown_type, Name})
@@ -148,13 +204,10 @@ value({adt, Name, Params}, Types, V) ->
     case lists:keyfind(Tag, 1, Ctors) of
         {Tag, WireName, Shapes} when length(Shapes) =:= length(Fields) ->
             Instantiated = [subst(S, Params) || S <- Shapes],
-            [<<"{\"ctor\":">>, string(WireName), <<",\"args\":[">>,
-             join(zip(Instantiated, Fields, Types)), <<"]}">>];
+            {WireName, Instantiated, Fields};
         _ ->
             erlang:error({unencodable, {adt, Name, Params}, V})
-    end;
-value(Shape, _Types, V) ->
-    erlang:error({unencodable, Shape, V}).
+    end.
 
 %% Field values against their shapes, in order.
 zip([], [], _Types) -> [];

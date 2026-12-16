@@ -8,21 +8,22 @@
 %% so deployments and test harnesses install process-wide defaults here.
 %%
 %% Keys follow the threaded map's scheme: `{tool, Name}` for tool effects,
-%% the bare head atom for other effects. Entries are the dispatcher's binary
-%% funs `fun(Args, Handlers)`. Storage is persistent_term: installs are rare
+%% the bare head atom for other effects. Wrapped entries also receive
+%% the call's type arguments. Storage is persistent_term: installs are rare
 %% (startup, test setup) and lookups are on every registry-resolved call.
 -module(hird_handlers).
 
 -export([install_handler/2, lookup_handler/1, with_handlers/2]).
 
 -type key() :: atom() | {tool, atom()}.
--type handler() :: fun((term(), map()) -> term()).
+-type handler() :: fun((term(), map()) -> term())
+                 | fun((term(), map(), [hird_types:shape()]) -> term()).
 
 -export_type([key/0, handler/0]).
 
 %% Installs a default handler, replacing any previous entry for the key.
 -spec install_handler(key(), handler()) -> ok.
-install_handler(Key, Handler) when is_function(Handler, 2) ->
+install_handler(Key, Handler) when is_function(Handler, 2); is_function(Handler, 3) ->
     persistent_term:put({?MODULE, Key}, Handler).
 
 %% The installed handler for a key.

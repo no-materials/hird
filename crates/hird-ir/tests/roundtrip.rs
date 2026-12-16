@@ -339,6 +339,7 @@ fn canon_expr(expr: &IrExpr, map: &mut VarMap) -> IrExpr {
                 .map(|arm| IrHandleArm {
                     effect: canon_effect(&arm.effect, map),
                     handler: canon_expr(&arm.handler, map),
+                    wrapper: arm.wrapper.as_ref().map(|w| Box::new(canon_expr(w, map))),
                 })
                 .collect(),
             body: Box::new(canon_expr(&h.body, map)),
@@ -352,6 +353,7 @@ fn canon_expr(expr: &IrExpr, map: &mut VarMap) -> IrExpr {
                 .map(|arm| IrHandleArm {
                     effect: canon_effect(&arm.effect, map),
                     handler: canon_expr(&arm.handler, map),
+                    wrapper: arm.wrapper.as_ref().map(|w| Box::new(canon_expr(w, map))),
                 })
                 .collect(),
             body: Box::new(canon_expr(&inst.body, map)),
@@ -1280,4 +1282,15 @@ proptest! {
         render(&t, &mut next, &mut source);
         assert_roundtrips(&source);
     }
+}
+
+#[test]
+fn wrapped_handlers_round_trip() {
+    assert_roundtrips(
+        r"tool Read : { n: Int } -> Int
+          fn mock(a: { n: Int }) -> Int = a.n
+          fn run() -> Int ! {Install} =
+            install { Tool<Read> -> wrap(mock, \next a -> next(a)) } in
+            handle { Tool<Read> -> wrap(mock, \next a -> next(a) + 1) } in read({ n: 1 })",
+    );
 }

@@ -335,3 +335,22 @@ decode_tool_reads_the_envelope_prefix_only_test() ->
                  hird_types:decode_tool(<<"{\"schema_version\":1,"
                                           "\"tool\":\"Ghost\"">>,
                                         echo_table())).
+
+check_result_walks_nested_shapes_test() ->
+    Check = fun(Shape, Value) ->
+        hird_types:check_result(echo, [Shape], Value, echo_table())
+    end,
+    Pair = {tuple, [int, string]},
+    Shape = {record, [{items, {list, {adt, option, [Pair]}}},
+                      {flag, bool}, {ratio, float}, {empty, unit}]},
+    Good = #{items => [none, {some, {1, <<"ok">>}}],
+             flag => false, ratio => 1.0, empty => ok},
+    ?assertEqual(ok, Check(Shape, Good)),
+    ?assertError({unencodable, int, bad},
+                 Check(Shape, Good#{items := [none, {some, {bad, <<"x">>}}]})),
+    ?assertError({unencodable, Shape, #{}}, Check(Shape, #{})),
+    ?assertError({unencodable, Pair, {1}}, Check(Pair, {1})),
+    ?assertError({unencodable, {adt, option, [int]}, some},
+                 Check({adt, option, [int]}, some)),
+    ?assertError({unencodable, {list, int}, [1 | bad]},
+                 Check({list, int}, [1 | bad])).

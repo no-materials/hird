@@ -1569,12 +1569,18 @@ fn expr_refs(expr: &IrExpr, out: &mut BTreeSet<String>) {
         IrExpr::Handle(e) => {
             for arm in &e.arms {
                 expr_refs(&arm.handler, out);
+                if let Some(wrapper) = &arm.wrapper {
+                    expr_refs(wrapper, out);
+                }
             }
             expr_refs(&e.body, out);
         }
         IrExpr::Install(e) => {
             for arm in &e.arms {
                 expr_refs(&arm.handler, out);
+                if let Some(wrapper) = &arm.wrapper {
+                    expr_refs(wrapper, out);
+                }
             }
             expr_refs(&e.body, out);
         }

@@ -143,9 +143,8 @@ impl Checker {
                         CheckCode::C0066,
                         span,
                         format!(
-                            "extern `{text}` can only be the handler of a tool arm \
-                             (`Tool<…> → {text}` in `install` or `handle`); it cannot be \
-                             called or used as a value"
+                            "use extern `{text}` only in a tool arm, directly or as \
+                             `wrap({text}, wrapper)`. It cannot be called or used as a value"
                         ),
                     ));
                 }
@@ -168,7 +167,7 @@ impl Checker {
             }
             Expr::Let(le) => self.infer_let(le),
             Expr::Seq(seq) => self.infer_seq(seq),
-            Expr::Lambda(lambda) => self.infer_lambda(lambda),
+            Expr::Lambda(lambda) => self.infer_lambda(lambda, &[]),
             Expr::If(ife) => self.infer_if(ife),
             Expr::Match(me) => self.infer_match(me),
             Expr::Handle(handle) => self.infer_handle(handle),
@@ -359,7 +358,7 @@ impl Checker {
     }
 
     /// `λx y → body` — monomorphic parameters, n-ary function type.
-    fn infer_lambda(&mut self, lambda: &LambdaExpr) -> Checked<Type> {
+    fn infer_lambda(&mut self, lambda: &LambdaExpr, expected: &[Type]) -> Checked<Type> {
         let mut params: Vec<(String, Span, NodeKey)> = Vec::new();
         for element in lambda.syntax().children_with_tokens() {
             let Some(token) = element.into_token() else {
@@ -379,8 +378,11 @@ impl Checker {
 
         let mut param_tys = Vec::new();
         self.env.push_scope();
-        for (name, span, key) in &params {
-            let ty = self.subst.fresh_type();
+        for (i, (name, span, key)) in params.iter().enumerate() {
+            let ty = expected
+                .get(i)
+                .cloned()
+                .unwrap_or_else(|| self.subst.fresh_type());
             self.types.push((*key, ty.clone()));
             self.bind_value(name, ty.clone(), *span);
             param_tys.push(ty);
@@ -563,6 +565,14 @@ impl Checker {
             return Ok(None);
         };
         let span = expr_span(&handler, self.source_id);
+        let wrapper = arm.wrapper();
+        if wrapper.is_some() && tool.is_none() {
+            return Err(self.error(
+                CheckCode::C0034,
+                node_span(arm.syntax(), self.source_id),
+                String::from("`wrap(inner, wrapper)` requires a `Tool<…>` arm"),
+            ));
+        }
         let extern_ty = tool
             .as_ref()
             .and_then(|_| self.extern_handler_type(&handler));
@@ -583,15 +593,48 @@ impl Checker {
         let Some(tool) = tool else {
             return Ok(Some((handler_ty, span)));
         };
-        let Some(tool_row) = self.check_tool_handler(&tool, &handler_ty, span) else {
+        let Some(scheme) = self.tool_signature(&tool).cloned() else {
             return Ok(None);
         };
+        let Type::TyFn(mut params, ret, tool_row) = self.subst.instantiate(&scheme) else {
+            return Ok(None);
+        };
+        if self
+            .check_tool_handler(&tool, &params, &ret, &handler_ty, span)
+            .is_err()
+        {
+            return Ok(None);
+        }
         if is_extern {
             self.check_extern_exn(tool.as_str(), &tool_row, &handler, &handler_ty);
-        } else if let Type::TyFn(_, _, row) = self.subst.resolve(&handler_ty) {
+        } else {
+            self.check_handler_row(&tool, &tool_row, &handler_ty, span);
+        }
+        if let Some(wrapper) = wrapper {
+            // Share the matched operation's types, including the inner row.
+            // Knowing next's result here also permits field access in a lambda.
+            let next = self.subst.resolve(&handler_ty);
+            params.insert(0, next);
+            let ty = if let Expr::Lambda(lambda) = &wrapper {
+                let ty = self.infer_lambda(lambda, &params)?;
+                self.types.push((NodeKey::of_expr(&wrapper), ty.clone()));
+                ty
+            } else {
+                self.infer_expr(&wrapper)?
+            };
+            let span = expr_span(&wrapper, self.source_id);
+            self.check_tool_handler(&tool, &params, &ret, &ty, span)?;
+            self.check_handler_row(&tool, &tool_row, &ty, span);
+        }
+        Ok(None)
+    }
+
+    /// Enforce the tool's effect bound after matching the function type.
+    fn check_handler_row(&mut self, tool: &Name, tool_row: &EffectRow, ty: &Type, span: Span) {
+        if let Type::TyFn(_, _, row) = self.subst.resolve(ty) {
             // Signature unification fixes the types in both rows. Only an
             // error already visible to callers may escape a tool handler.
-            let declared = self.subst.resolve_row(&tool_row);
+            let declared = self.subst.resolve_row(tool_row);
             let allowed = |effect: &Effect| {
                 is_handler_only(effect)
                     || (effect.head().as_str() == "Exn" && declared.effects().any(|e| e == effect))
@@ -607,43 +650,41 @@ impl Checker {
                 );
             }
         }
-        Ok(None)
     }
 
-    /// Checks a tool arm's handler against the handled tool's operation
-    /// signature: the signature is instantiated with fresh type variables and
-    /// unified with the handler's type, so a monomorphic handler for a generic
-    /// tool is accepted. The expected row is a fresh open row variable — a
-    /// mock may be pure and need not carry the tool's declared trailing row.
-    /// A mismatch is reported as C0034, not a raw unification error. Returns
-    /// the row of the tool instance the handler matched.
+    /// Match a handler or wrapper against the operation with a fresh row.
+    /// A pure mock need not carry the tool's declared error.
     fn check_tool_handler(
         &mut self,
         tool: &Name,
+        params: &[Type],
+        ret: &Type,
         handler_ty: &Type,
         span: Span,
-    ) -> Option<EffectRow> {
-        let scheme = self.tool_signature(tool).cloned()?;
-        let Type::TyFn(params, ret, tool_row) = self.subst.instantiate(&scheme) else {
-            return None;
-        };
+    ) -> Checked<()> {
         // Rendered before unifying: a failed unification may leave partial
         // bindings that would distort the displayed types.
-        let expected_disp = Type::func(params.clone(), (*ret).clone()).normalized();
+        let expected_disp = self
+            .subst
+            .resolve(&Type::func(params.to_vec(), ret.clone()))
+            .normalized();
         let handler_disp = self.subst.resolve(handler_ty).normalized();
-        let expected = Type::TyFn(params, ret, EffectRow::of_var(self.subst.fresh_row()));
+        let expected = Type::func_eff(
+            params.to_vec(),
+            ret.clone(),
+            EffectRow::of_var(self.subst.fresh_row()),
+        );
         if unify(&mut self.subst, &expected, handler_ty, span).is_err() {
-            let _ = self.error(
+            return Err(self.error(
                 CheckCode::C0034,
                 span,
                 format!(
                     "handler for tool `{tool}` must have type `{expected_disp}`, \
                      but this has type `{handler_disp}`"
                 ),
-            );
-            return None;
+            ));
         }
-        Some(tool_row)
+        Ok(())
     }
 
     /// `spawn(Actor, args…)` — starts an actor, returning a typed reference.

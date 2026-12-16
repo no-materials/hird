@@ -1451,3 +1451,59 @@ fn crash_carries_no_effect_but_domain_errors_do() {
          fn abort() -> Int = crash!(\"unrecoverable\")"
     ));
 }
+
+#[test]
+fn wrapped_tool_checks_both_functions_and_the_instantiated_row() {
+    let declarations = r#"
+        extern module "service.erl"
+        effect Custom
+        tool Read : { n: Int } -> Int ! {Exn<String>}
+        extern fn real(a: { n: Int }) -> Int ! {Exn<String>} = "service":"read"
+        extern fn other(a: { n: Int }) -> Int ! {Exn<Int>} = "service":"other"
+        fn mock(a: { n: Int }) -> Int = a.n
+        fn pure(next: { n: Int } -> Int, a: { n: Int }) -> Int = next(a)
+        fn forward(next: { n: Int } -> Int ! {r}, a: { n: Int }) -> Int ! {r} = next(a)
+    "#;
+    for (form, row) in [("handle", ""), ("install", "! {Install}")] {
+        for (arm, expected) in [
+            ("Tool<Read> -> wrap(mock, forward)", None),
+            ("Tool<Read> -> wrap(real, forward)", None),
+            ("Tool<Read> -> wrap(real, pure)", Some(CheckCode::C0034)),
+            ("Tool<Read> -> wrap(mock, mock)", Some(CheckCode::C0034)),
+            (
+                r"Tool<Read> -> wrap(mock, \next a -> True)",
+                Some(CheckCode::C0034),
+            ),
+            (
+                r"Tool<Read> -> wrap(\a -> True, forward)",
+                Some(CheckCode::C0034),
+            ),
+            (
+                r"Tool<Read> -> wrap(real, \next a -> real(a))",
+                Some(CheckCode::C0066),
+            ),
+            ("Tool<Read> -> wrap(mock, real)", Some(CheckCode::C0066)),
+            (
+                r"Tool<Read> -> wrap(other, \next a -> 0)",
+                Some(CheckCode::C0068),
+            ),
+            (
+                r"Tool<Read> -> wrap(mock, \next a -> read(a))",
+                Some(CheckCode::C0051),
+            ),
+            (
+                r"Tool<Read> -> wrap(\a -> read(a), \next a -> 0)",
+                Some(CheckCode::C0051),
+            ),
+            ("Custom -> wrap(mock, forward)", Some(CheckCode::C0034)),
+        ] {
+            let source = format!("{declarations}fn f() -> () {row} = {form} {{ {arm} }} in ()");
+            assert_eq!(
+                codes(&source),
+                expected.as_slice(),
+                "{}",
+                check_str(&source)
+            );
+        }
+    }
+}

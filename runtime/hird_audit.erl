@@ -18,7 +18,7 @@
 -module(hird_audit).
 -behaviour(gen_server).
 
--export([start_link/1, halt_on_exit/1, register_tools/1, log/1, sync/0]).
+-export([start_link/1, halt_on_exit/1, register_tools/1, check_result/3, log/1, sync/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
 -type sink() :: stdout | {file, file:filename_all()}.
@@ -75,6 +75,19 @@ halt_on_exit(Sink) ->
 -spec register_tools(hird_types:table()) -> ok.
 register_tools(Table) ->
     gen_server:call(?MODULE, {register_tools, Table}).
+
+%% Apply the running sink's shapes without writing an invocation. As for
+%% log/1, a stopped sink may have left its persistent term behind.
+-spec check_result(atom(), [hird_types:shape()], term()) -> ok.
+check_result(Tool, TypeArgs, Value) ->
+    case whereis(?MODULE) of
+        undefined -> ok;
+        _ ->
+            case persistent_term:get(?KEY, undefined) of
+                undefined -> ok;
+                #{tools := Table} -> hird_types:check_result(Tool, TypeArgs, Value, Table)
+            end
+    end.
 
 %% Records one invocation, encoded in the calling process: fails as
 %% hird_types:encode_invocation/2 does when the registered tables cannot

@@ -337,3 +337,42 @@ fn g() = counter(1)
     (application
       (identifier)
       (parenthesized_expression (integer)))))
+
+==================
+Wrapped tool handlers
+==================
+
+fn f() = install { Tool<Llm> -> wrap(erl_llm, \next a -> next(a)) } in
+  handle { Tool<Llm> -> wrap(mock, meter) } in ()
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (install_expression
+      (handle_arm
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))
+        (wrap_handler
+          (identifier)
+          (lambda_expression
+            (identifier)
+            (identifier)
+            (application
+              (identifier)
+              (parenthesized_expression
+                (identifier))))))
+      (handle_expression
+        (handle_arm
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier)))
+          (wrap_handler
+            (identifier)
+            (identifier)))
+        (unit)))))

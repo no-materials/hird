@@ -5,10 +5,10 @@
 //!
 //! An `extern module "path.erl"` declares a hand-written Erlang source; an
 //! `extern fn` binds one of its functions (`= "module":"function"`). An
-//! extern's name is not a value: it may appear only as the whole handler of
-//! a `Tool<…>` arm, so every foreign call goes through the tool dispatcher
-//! and is recorded and replayable ([`CheckCode::C0066`]). Its row holds at
-//! most the one `Exn<…>` the handled tool declares.
+//! extern's name is not a value: it may appear only as the plain or wrapped
+//! handler of a `Tool<…>` arm. Every foreign call runs inside a dispatched
+//! tool call ([`CheckCode::C0066`]). Its row holds at most the one
+//! `Exn<…>` the handled tool declares.
 
 use alloc::format;
 use alloc::string::String;

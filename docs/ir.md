@@ -111,8 +111,10 @@ Every expression node carries its resolved type.
 - `IrMatch { scrutinee, scrutinee_type, arms, result_type }`, where each
   `IrArm { pattern, body }`.
 - `IrHandle { arms, body, effect_row, result_type }` — a `handle` block, where
-  each `IrHandleArm { effect, handler }` binds a handled effect (`Log`,
-  `Tool<ReadRepo>`) to its handler implementation. `effect_row` is the block's
+  each `IrHandleArm { effect, handler, wrapper }` binds a handled effect
+  (`Log`, `Tool<ReadRepo>`) to its handler implementation. A wrapped tool
+  arm stores the inner function in `handler` and the two-argument wrapper
+  in `wrapper`. Plain arms omit `wrapper` from JSON. `effect_row` is the block's
   computed row. It includes the body's unhandled effects, evaluation
   of arm expressions, and the effects of non-tool handlers.
   A tool handler's `Tally` and `Now` stay

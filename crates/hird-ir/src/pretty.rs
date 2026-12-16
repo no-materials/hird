@@ -407,6 +407,9 @@ fn collect_expr_effects(expr: &IrExpr, out: &mut BTreeMap<String, usize>) {
             for arm in &h.arms {
                 collect_effect(&arm.effect, out);
                 collect_expr_effects(&arm.handler, out);
+                if let Some(wrapper) = &arm.wrapper {
+                    collect_expr_effects(wrapper, out);
+                }
             }
             collect_row_effects(&h.effect_row, out);
             collect_expr_effects(&h.body, out);
@@ -415,6 +418,9 @@ fn collect_expr_effects(expr: &IrExpr, out: &mut BTreeMap<String, usize>) {
             for arm in &inst.arms {
                 collect_effect(&arm.effect, out);
                 collect_expr_effects(&arm.handler, out);
+                if let Some(wrapper) = &arm.wrapper {
+                    collect_expr_effects(wrapper, out);
+                }
             }
             collect_row_effects(&inst.effect_row, out);
             collect_expr_effects(&inst.body, out);
@@ -1052,12 +1058,16 @@ impl Printer {
             // variables the signature renumbers.
             self.push_display(&arm.effect);
             self.push(" \u{2192} ");
-            self.expr(&arm.handler, PREC_LOW);
+            if let Some(wrapper) = &arm.wrapper {
+                self.message_form("wrap", &arm.handler, wrapper);
+            } else {
+                self.expr(&arm.handler, PREC_LOW);
+            }
         }
         self.push(" } in ");
     }
 
-    /// Renders a two-argument messaging keyword form (`kw(first, second)`).
+    /// Renders a two-argument keyword form (`kw(first, second)`).
     fn message_form(&mut self, kw: &str, first: &IrExpr, second: &IrExpr) {
         self.push(kw);
         self.push("(");

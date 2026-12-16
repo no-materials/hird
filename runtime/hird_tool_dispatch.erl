@@ -7,7 +7,7 @@
 %% mocked call produces the same invocation record a real one does.
 -module(hird_tool_dispatch).
 
--export([call/5]).
+-export([call/5, checked_result/3]).
 
 -define(ACTIVE_TOOL, '$hird_active_tool').
 
@@ -67,7 +67,12 @@ caller(Site, Process) -> <<Site/binary, $@, Process/binary>>.
 live(ToolName, TypeArgs, Caller, Handlers, Args) ->
     Handler = resolve(ToolName, Handlers),
     put(?ACTIVE_TOOL, {ToolName}),
-    try Handler(Args, Handlers) of
+    try
+        case is_function(Handler, 3) of
+            true -> Handler(Args, Handlers, TypeArgs);
+            false -> Handler(Args, Handlers)
+        end
+    of
         Result ->
             checked(handler_result, ToolName, fun() ->
                 audit(ToolName, TypeArgs, Caller, Args, {ok, Result})
@@ -82,6 +87,15 @@ live(ToolName, TypeArgs, Caller, Handlers, Args) ->
     after
         erase(?ACTIVE_TOOL)
     end.
+
+%% A wrapped extern's normal return crosses the foreign boundary before
+%% the wrapper can use it. A throw bypasses this call and reaches live/5.
+-spec checked_result(atom(), [hird_types:shape()], term()) -> term().
+checked_result(ToolName, TypeArgs, Value) ->
+    checked(handler_result, ToolName, fun() ->
+        hird_audit:check_result(ToolName, TypeArgs, Value)
+    end),
+    Value.
 
 %% Runs `Audit`, attributing a value it cannot encode to the handler as a
 %% `Kind` crash.

@@ -101,8 +101,8 @@ pub enum CheckCode {
     C0032,
     /// A `handle` arm handles `Tool<X>` where `X` is not a declared tool.
     C0033,
-    /// A `handle` arm's handler does not match the handled tool's operation
-    /// signature.
+    /// A handler or wrapper does not match the tool's operation signature,
+    /// or a wrapper appears on a non-tool arm.
     C0034,
     /// An actor declaration is structurally invalid: a missing, duplicate, or
     /// unknown member, a malformed message type, or a duplicate actor name.
@@ -198,7 +198,7 @@ pub enum CheckCode {
     /// non-`hird_` Erlang module, declares a module twice, or a binding
     /// names a module its file does not declare.
     C0065,
-    /// An extern is used other than as the whole handler of a `Tool<…>` arm;
+    /// An extern is used other than as a plain or wrapped tool handler;
     /// it cannot be called or passed as a value.
     C0066,
     /// An extern's effect row is open or holds anything but one `Exn<…>`.

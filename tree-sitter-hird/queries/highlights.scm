@@ -189,6 +189,7 @@
 ] @keyword.coroutine
 
 [
+  "wrap"
   "counter"
   "tally"
   "compare_and_set"

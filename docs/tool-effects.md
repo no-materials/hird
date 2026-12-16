@@ -173,11 +173,9 @@ fn main() → () ! {Exn<FileError>} =
   error, not a check error: the checker reads no files.
 - `= "files":"read"` binds the function (C0064), from a module the same
   file declares (C0065).
-- An extern is used only as the whole handler of a `Tool<…>` arm, in
-  `handle` or `install`. Calling it, binding it, or passing it is C0066.
-  Every foreign call therefore goes through the dispatcher: recorded on a
-  live run, and served from the log on a replay, where the Erlang
-  function never runs.
+- Use an extern as the handler of a `Tool<…>` arm in `handle` or
+  `install`, directly or as the inner handler of `wrap`. Calling it,
+  binding it or passing it as a function argument is C0066.
 - An extern's row is at most one `Exn<E>` (C0067), and the tool must
   declare it (C0068).
 
@@ -209,6 +207,18 @@ or `{handler_error, Tool, Mismatch}` before the value reaches Hirð code,
 and no record is written. The same check covers handlers installed from
 Erlang with `hird_handlers:install_handler/2`. `demo/real_tool/` is a
 complete example.
+
+### Wrapping a handler
+
+A [wrapper](../phrasebook.md#wrapping-a-tool-handler) receives `next`
+and the tool arguments. Calling `next` invokes the inner handler directly.
+While an audit sink runs, `next` checks an extern's result against the
+tool's result shape at the call site's type arguments. A mismatch raises
+`{handler_result, Tool, Mismatch}` before the wrapper sees the value.
+A thrown domain error reaches the dispatcher unchanged.
+
+Only the outer dispatch records the program's arguments and final result
+or error. Replay skips both the wrapper and the inner handler.
 
 ### The audit sink is a capability
 
@@ -593,6 +603,4 @@ in sight.
   emulator. Rows bound what the Hirð side does, not what the Erlang side
   does, and Erlang that messages the program's processes or calls its
   generated functions leaves no record.
-- A Hirð wrapper around an extern (a retry, a meter, a cache) is not
-  expressible because an extern cannot be called directly. Erlang
-  libraries outside OTP are not built.
+- The build supports Erlang libraries from OTP only.

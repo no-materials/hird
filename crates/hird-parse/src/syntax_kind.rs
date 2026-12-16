@@ -257,6 +257,8 @@ pub enum SyntaxKind {
     HANDLE_EXPR,
     /// Single handle arm (`Effect → impl`).
     HANDLE_ARM,
+    /// A tool arm's complete handler, `wrap(inner, wrapper)`.
+    WRAP_HANDLER,
     /// Install expression (`install { arms } in body`).
     INSTALL_EXPR,
     /// Spawn expression (`spawn(Actor, args)`).

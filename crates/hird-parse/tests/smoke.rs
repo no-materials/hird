@@ -1074,3 +1074,23 @@ fn sequence_binds_looser_than_operators_and_inside_bodies() {
         "fn f(x: Int) -> Int = let y = x + 1 in log(y); if y > 0 then say(); y else y; y"
     ));
 }
+
+#[test]
+fn wrap_is_only_a_whole_arm_handler() {
+    for body in [
+        "wrap(mock, meter)",
+        "handle { Tool<X> -> f(wrap(mock, meter)) } in ()",
+        "install { Tool<X> -> wrap(wrap(mock, meter), meter) } in ()",
+        "handle { Tool<X> -> wrap(mock, meter)(a) } in ()",
+        "handle { Tool<X> -> wrap(mock) } in ()",
+    ] {
+        assert!(
+            !hird_parse::parse(&format!("fn f() = {body}"), 0).is_ok(),
+            "{body}"
+        );
+    }
+    assert!(
+        hird_parse::parse("fn f(wrap: Int) = wrap", 0).is_ok(),
+        "wrap remains a name outside call position"
+    );
+}

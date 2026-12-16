@@ -2018,10 +2018,26 @@ impl HandleArm {
         first_type(&self.0)
     }
 
-    /// The handler implementation (after `→`).
+    /// The handler implementation, the inner operand for a wrapped arm.
     #[must_use]
     pub fn handler(&self) -> Option<Expr> {
-        expr_after(&self.0, SyntaxKind::ARROW)
+        match self.wrap() {
+            Some(wrap) => first_expr(wrap),
+            None => expr_after(&self.0, SyntaxKind::ARROW),
+        }
+    }
+
+    /// The optional wrapper that receives the inner handler and arguments.
+    #[must_use]
+    pub fn wrapper(&self) -> Option<Expr> {
+        exprs(self.wrap()?).nth(1)
+    }
+
+    /// The contextual call node, absent on a plain arm.
+    fn wrap(&self) -> Option<&SyntaxNode> {
+        self.0
+            .children()
+            .find(|n| n.kind() == SyntaxKind::WRAP_HANDLER)
     }
 }
 

@@ -1975,3 +1975,146 @@ fn run_records_and_replays_generic_and_imported_tool_shapes() {
     assert!(err.contains("args_mismatch"), "stderr: {err}");
     assert!(err.contains("position => 1"), "stderr: {err}");
 }
+
+/// Inspect the shared counters from BEAM, including after a failed call
+/// and a replay where no handler should run.
+#[test]
+fn wrapped_tools_check_foreign_results_before_use_and_replay_once() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("wrapped_tools");
+    write(
+        &dir,
+        "service.erl",
+        r#"
+-module(service).
+-export([llm/1, echo/1]).
+llm(#{n := N}) ->
+    false = hird_replay:active(),
+    case N of
+        0 -> throw({hird_exn, denied});
+        -1 -> #{tokens => <<"wrong">>};
+        _ -> #{tokens => N + 1}
+    end.
+echo(_) -> <<"always a string">>.
+"#,
+    );
+    let file = write(
+        &dir,
+        "wrapped.hird",
+        r#"
+extern module "service.erl"
+type Failure = Denied
+type alias Args = { n: Int }
+type alias Reply = { tokens: Int }
+tool Llm : Args -> Reply ! {Exn<Failure>}
+extern fn erl_llm(a: Args) -> Reply ! {Exn<Failure>} = "service":"llm"
+fn mock(a: Args) -> Reply = { tokens: a.n }
+
+fn metered(c: Counter, next: Args -> Reply ! {r}, a: Args) -> Reply ! {Tally, r} =
+  let out = next(a) in
+  let _ = tally(c, out.tokens) in out
+
+actor Worker {
+  state: Int,
+  message: Msg = | Run(ReplyTo<Int>),
+  init: fn(n: Int) ! {} = n,
+  handle Run(to), s ! {Tool<Llm>, Exn<Failure>, Send<Int>} =
+    let first = llm({ n: 3 }) in
+    let second = llm({ n: first.tokens }) in
+    reply(to, second.tokens); Continue(s),
+} ! {Tool<Llm>, Exn<Failure>, Send<Int>}
+
+fn work() -> Int ! {Spawn<Msg>, Send<Msg>, Await<Int>} =
+  request(spawn(Worker, 0), Run)
+
+pub fn run(c: Counter) -> Int ! {Install, Spawn<Msg>, Send<Msg>, Await<Int>} =
+  install { Tool<Llm> -> wrap(erl_llm, \next a -> metered(c, next, a)) } in work()
+
+pub fn staging(c: Counter) -> Int ! {Install, Spawn<Msg>, Send<Msg>, Await<Int>} =
+  install { Tool<Llm> -> wrap(mock, \next a -> metered(c, next, a)) } in work()
+
+fn twice(next: Args -> Reply ! {r}, a: Args) -> Reply ! {r} =
+  let first = next(a) in next({ n: first.tokens + 1 })
+
+pub fn repeated() -> Reply ! {Exn<Failure>} =
+  handle { Tool<Llm> -> wrap(mock, twice) } in llm({ n: 1 })
+
+pub fn single(c: Counter, n: Int) -> Reply ! {Exn<Failure>} =
+  handle { Tool<Llm> -> wrap(erl_llm, \next a -> metered(c, next, a)) } in llm({ n: n })
+
+tool Echo<t> : { v: t } -> t
+extern fn erl_echo(a: { v: t }) -> t = "service":"echo"
+pub fn generic(c: Counter) -> Int =
+  handle { Tool<Echo> -> wrap(erl_echo, \next a ->
+    let out = next(a) in let _ = tally(c, 1) in out) } in
+  let _ = echo({ v: "text" }) in echo({ v: 42 })
+
+fn main() -> () = ()
+"#,
+    );
+    let build = hird(&["build", &file, "-o", dir.join("out").to_str().unwrap()]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    let beam = |script: &str| {
+        let run = Command::new("erl")
+            .current_dir(&dir)
+            .args(["-noshell", "-pa", "out", "-eval", script])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{} {}", stdout(&run), stderr(&run));
+        stdout(&run)
+    };
+    let calls = r#"
+        ok = hird_process:name(<<"main">>),
+        C = hird_counter_rt:new(),
+        5 = hird_wrapped:run(C, #{}),
+        {hird_exn, denied} = (catch hird_wrapped:single(C, 0, #{})),
+        ok = hird_audit:sync(),
+    "#;
+    beam(&format!(
+        r#"
+        Table = hird_wrapped:hird_tools@(),
+        {{ok, _}} = hird_audit:start_link([{{sink, {{file, "live.jsonl"}}}}, {{tools, Table}}]),
+        {calls}
+        9 = hird_counter_rt:tally(C, 0),
+        halt(0)."#
+    ));
+    let live = fs::read_to_string(dir.join("live.jsonl")).unwrap();
+    assert_eq!(live.lines().count(), 3, "{live}");
+    assert_eq!(live.matches("@main/Worker#1").count(), 2, "{live}");
+    assert!(
+        live.contains(r#""err":{"ctor":"Denied","args":[]}"#),
+        "{live}"
+    );
+    let replay = beam(&format!(
+        r#"
+        Table = hird_wrapped:hird_tools@(),
+        {{ok, _}} = hird_audit:start_link([{{tools, Table}}]),
+        {{ok, _}} = hird_replay:start_link("live.jsonl", [Table]),
+        {calls}
+        ok = hird_replay:finish(),
+        0 = hird_counter_rt:tally(C, 0),
+        halt(0)."#
+    ));
+    assert_eq!(strip_timestamps(&live), strip_timestamps(&replay));
+
+    let records = beam(
+        r#"
+        C = hird_counter_rt:new(),
+        {ok, _} = hird_audit:start_link([{tools, hird_wrapped:hird_tools@()}]),
+        {'EXIT', {{handler_result, llm, {unencodable, int, <<"wrong">>}}, _}} =
+            (catch hird_wrapped:single(C, -1, #{})),
+        0 = hird_counter_rt:tally(C, 0),
+        3 = hird_wrapped:staging(C, #{}),
+        6 = hird_counter_rt:tally(C, 0),
+        #{tokens := 2} = hird_wrapped:repeated(#{}),
+        {'EXIT', {{handler_result, echo, {unencodable, int, <<"always a string">>}}, _}} =
+            (catch hird_wrapped:generic(C)),
+        7 = hird_counter_rt:tally(C, 0),
+        ok = hird_audit:sync(),
+        halt(0)."#,
+    );
+    assert_eq!(records.lines().count(), 4, "{records}");
+    assert_eq!(records.matches("\"tool\":\"Echo\"").count(), 1);
+}

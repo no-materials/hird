@@ -32,9 +32,9 @@ use alloc::vec::Vec;
 
 use hird_ast::{
     ActorDecl, ActorField, ActorHandler, AppExpr, AstNode, BinOpExpr, ChildExpr, CrashExpr, Decl,
-    Expr, ExternDecl, ExternModuleDecl, FieldExpr, FnDecl, HandleBlock, IfExpr, InstallBlock,
-    LambdaExpr, LetExpr, Literal, MatchExpr, Pattern, RecordField, RecordLit, ReplyExpr,
-    RequestExpr, ScheduleExpr, SendExpr, SeqExpr, SourceFile, SpawnExpr, SuperviseExpr,
+    Expr, ExternDecl, ExternModuleDecl, FieldExpr, FnDecl, HandleArm, HandleBlock, IfExpr,
+    InstallBlock, LambdaExpr, LetExpr, Literal, MatchExpr, Pattern, RecordField, RecordLit,
+    ReplyExpr, RequestExpr, ScheduleExpr, SendExpr, SeqExpr, SourceFile, SpawnExpr, SuperviseExpr,
     SupervisorDecl, SupervisorField, ToolDecl, TupleLit, TypeDecl,
 };
 use hird_check::{CheckedFile, NodeKey};
@@ -586,23 +586,25 @@ impl Lowerer<'_> {
         })
     }
 
+    /// Lower both operands of a wrapped arm in their binding scope.
+    fn lower_arm(&self, arm: &HandleArm) -> Option<IrHandleArm> {
+        Some(IrHandleArm {
+            effect: self
+                .checked
+                .handled_effect_at(NodeKey::of_node(arm.syntax()))?
+                .clone(),
+            handler: self.lower_expr(&arm.handler()?),
+            wrapper: arm.wrapper().map(|w| Box::new(self.lower_expr(&w))),
+        })
+    }
+
     /// `handle { effect → handler, … } in body`. The handled effect of each arm
     /// and the block's row come from the checker's side-tables.
     fn lower_handle(&self, handle: &HandleBlock) -> IrExpr {
         let body = handle.body().expect("handle has a body");
         let arms = handle
             .arms()
-            .filter_map(|arm| {
-                let effect = self
-                    .checked
-                    .handled_effect_at(NodeKey::of_node(arm.syntax()))?
-                    .clone();
-                let handler = arm.handler()?;
-                Some(IrHandleArm {
-                    effect,
-                    handler: self.lower_expr(&handler),
-                })
-            })
+            .filter_map(|arm| self.lower_arm(&arm))
             .collect();
         let effect_row = self
             .checked
@@ -623,17 +625,7 @@ impl Lowerer<'_> {
         let body = install.body().expect("install has a body");
         let arms = install
             .arms()
-            .filter_map(|arm| {
-                let effect = self
-                    .checked
-                    .handled_effect_at(NodeKey::of_node(arm.syntax()))?
-                    .clone();
-                let handler = arm.handler()?;
-                Some(IrHandleArm {
-                    effect,
-                    handler: self.lower_expr(&handler),
-                })
-            })
+            .filter_map(|arm| self.lower_arm(&arm))
             .collect();
         let effect_row = self
             .checked

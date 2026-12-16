@@ -1271,6 +1271,14 @@ impl<'src, 'tok> Parser<'src, 'tok> {
                     "counter" if self.nth(2) == SyntaxKind::R_PAREN => {
                         self.parse_nullary_form(SyntaxKind::COUNTER_EXPR);
                     }
+                    "wrap" => {
+                        self.emit(
+                            DiagnosticCode::P0002,
+                            "`wrap(inner, wrapper)` must be the whole handler of a tool arm",
+                            None,
+                        );
+                        self.parse_call_form(SyntaxKind::WRAP_HANDLER, 2, 0);
+                    }
                     "tally" => self.parse_call_form(SyntaxKind::TALLY_EXPR, 2, 0),
                     "compare_and_set" => {
                         self.parse_call_form(SyntaxKind::COMPARE_AND_SET_EXPR, 3, 0);
@@ -1543,7 +1551,11 @@ impl<'src, 'tok> Parser<'src, 'tok> {
         self.start_node(SyntaxKind::HANDLE_ARM);
         self.parse_app_type();
         self.expect(SyntaxKind::ARROW);
-        self.parse_expr();
+        if self.at_contextual("wrap") && self.nth(1) == SyntaxKind::L_PAREN {
+            self.parse_call_form(SyntaxKind::WRAP_HANDLER, 2, 0);
+        } else {
+            self.parse_expr();
+        }
         self.finish_node();
     }
 

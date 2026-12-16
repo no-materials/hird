@@ -94,9 +94,10 @@ tool's declared error. Replay skips the handler.
 **Real implementations are Erlang externs.** `extern module "x.erl"`
 declares a hand-written Erlang source next to the program, and
 `extern fn erl_f(args: A) → R ! {Exn<E>} = "x":"f"` binds one of its
-functions. An extern is only ever the whole handler of a `Tool<…>` arm;
-never call, bind, or pass it. Its row is at most the one `Exn` its tool
-declares.
+functions. Use the extern in a `Tool<…>` arm directly or through
+`wrap(erl_f, λnext a → metered(c, next, a))`. Call `next(a)` inside
+the wrapper. Calling the extern directly is C0066. Its row is at
+most the one `Exn` its tool declares.
 
 **Entry point.** `hird run` requires exactly one `fn main() → ()`
 with no parameters and no residual `Tool<…>` in its row. `Install`,

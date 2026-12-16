@@ -12,6 +12,12 @@ schedule and is not covered by these entries.
 
 ### Added
 
+- **Wrap a tool handler in Hirð.** In `handle` and `install`,
+  `wrap(inner, wrapper)` gives the wrapper a checked `next` function and
+  the tool arguments. The same meter can wrap a mock or an Erlang extern.
+  Dispatch records one outcome per program call and replay skips both
+  functions.
+
 - **State and time in tool handlers.** Capture a `counter()` or `clock()`
   in an installed or lexical handler. `tally` and `compare_and_set`
   operate on a shared signed 64-bit counter. `now` reads wall-clock

@@ -514,10 +514,9 @@ An extern binds an Erlang function for use as a tool handler.
   reserved.
 - `= "module":"function"` is required and names a module this file
   declares.
-- An extern appears only as the whole handler of a `Tool<…>` arm, in
-  `handle` or `install`. It is never called, bound, or passed, so every
-  foreign call is recorded, and a replay serves it from the log without
-  running the Erlang code.
+- Use an extern only as a `Tool<…>` handler, directly or as the inner
+  handler of `wrap`. Calling it yourself, binding it to a variable or
+  passing it to a function is C0066.
 - Its row is at most one `Exn<E>`, which the tool must declare. Erlang
   raises it with `throw({hird_exn, Error})`.
 - Name it after the tool function with an `erl_` prefix (`erl_read_file`
@@ -525,6 +524,38 @@ An extern binds an Erlang function for use as a tool handler.
 - The Erlang side sees Hirð values as generated code does: records are
   maps, strings UTF-8 binaries, `()` is `ok`, constructors are tagged
   tuples (`Missing(p)` is `{missing, P}`).
+
+---
+
+## Wrapping a tool handler
+
+```
+extern module "service.erl"
+type Failure = Denied
+type alias Args = { n: Int }
+type alias Reply = { tokens: Int }
+tool Llm : Args → Reply ! {Exn<Failure>}
+extern fn erl_llm(a: Args) → Reply ! {Exn<Failure>} = "service":"llm"
+fn mock(a: Args) → Reply = { tokens: a.n }
+
+fn metered(c: Counter, next: Args → Reply ! {r}, a: Args) → Reply ! {Tally, r} =
+  let out = next(a) in
+  let _ = tally(c, out.tokens) in out
+
+fn run(c: Counter) → Reply ! {Install, Tool<Llm>, Exn<Failure>} =
+  install { Tool<Llm> → wrap(erl_llm, λnext a → metered(c, next, a)) } in
+  llm({ n: 3 })
+```
+
+- `wrap(inner, wrapper)` must fill a whole tool arm in `handle` or
+  `install`. For a tool `A → R`, the wrapper takes two arguments,
+  `next: A → R ! {r}` and `a: A`, and returns `R` (C0034).
+- The row tail `r` takes the inner handler's effects. Replace `erl_llm`
+  with `mock` to use the same meter over a pure function. Both handlers
+  must obey the tool's effect bound (C0051).
+- `next` checks an extern's result before returning it to the wrapper.
+  It can run zero or more times. Dispatch records one result or declared
+  error per program call. Replay skips the wrapper and its inner handler.
 
 ---
 

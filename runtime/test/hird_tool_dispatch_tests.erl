@@ -376,3 +376,11 @@ replay_offers_against_the_calling_process_s_stream() ->
     after
         gen_server:stop(Pid)
     end.
+
+wrapped_entry_without_sink_test() ->
+    Entry = fun(A, H, Types) ->
+        hird_tool_dispatch:checked_result(echo, Types, {A, maps:size(H), Types})
+    end,
+    ?assertEqual({7, 1, [int]},
+                 hird_tool_dispatch:call(echo, [int], <<"M.f">>,
+                                         #{{tool, echo} => Entry}, 7)).

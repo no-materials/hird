@@ -20,9 +20,9 @@
 //! eta-expanded at the use site to absorb or supply the map.
 //!
 //! - A `handle` block emits map extension over the in-scope map (or `#{}`
-//!   in a pure context); each arm normalises to a binary
-//!   `fun(Args, Handlers)` entry so the dispatcher can invoke any entry
-//!   uniformly. Map keys are `{tool, name}` for `Tool<Name>` effects and the
+//!   in a pure context). Plain entries take `(Args, Handlers)`. Wrapped
+//!   entries also take the call's type arguments for checking `next`.
+//!   Map keys are `{tool, name}` for `Tool<Name>` effects and the
 //!   snake-cased head atom for bare effects.
 //! - A tool call site always emits
 //!   `hird_tool_dispatch:call(tool_name, TypeArgs, Caller, Handlers, Args)`
@@ -95,8 +95,9 @@ use core::slice;
 
 use hird_ir::{
     IrActorDef, IrActorHandler, IrApp, IrChildSpec, IrConstructor, IrConstructorPat, IrDecl,
-    IrExpr, IrExternRef, IrFnDef, IrHandle, IrInstall, IrLambda, IrLet, IrLiteral, IrMatch,
-    IrModule, IrPattern, IrSpan, IrSupervisorDef, IrToolDef, IrTypeDef, IrVar, LiteralValue,
+    IrExpr, IrExternRef, IrFnDef, IrHandle, IrHandleArm, IrInstall, IrLambda, IrLet, IrLiteral,
+    IrMatch, IrModule, IrPattern, IrSpan, IrSupervisorDef, IrToolDef, IrTypeDef, IrVar,
+    LiteralValue,
 };
 use hird_types::{Effect, EffectRow, Type};
 
@@ -336,6 +337,8 @@ struct Emitter<'a> {
     /// Module-level function or extern name → its function type (declared
     /// parameter and row, not a use site's instantiation).
     fns: BTreeMap<String, Type>,
+    /// Unshadowed references to these handlers need a checked return in `next`.
+    externs: BTreeSet<&'a str>,
     /// The Erlang module to qualify module-level function references with;
     /// `None` while emitting the base module itself (calls stay local).
     remote: Option<String>,
@@ -348,12 +351,14 @@ impl<'a> Emitter<'a> {
         let mut tool_defs = Vec::new();
         let mut type_defs = BTreeMap::new();
         let mut fns = BTreeMap::new();
+        let mut externs = BTreeSet::new();
         for decl in &module.declarations {
             match decl {
                 IrDecl::Fn(f) => {
                     fns.insert(f.name.clone(), fn_def_type(f));
                 }
                 IrDecl::Extern(e) => {
+                    externs.insert(e.name.as_str());
                     fns.insert(e.name.clone(), unquantified(&e.ty).clone());
                 }
                 IrDecl::Tool(t) => {
@@ -390,6 +395,7 @@ impl<'a> Emitter<'a> {
             tool_defs,
             type_defs,
             fns,
+            externs,
             remote: None,
         }
     }
@@ -1201,7 +1207,7 @@ impl<'a> Emitter<'a> {
 
     /// A `handle` block: bind an extended handler map, then emit the body
     /// against it. Arms merge over the in-scope map (or stand alone in a pure
-    /// context) and normalise to binary `fun(Args, Handlers)` entries.
+    /// context) and use the same entries as `install`.
     fn handle(&self, h: &IrHandle, env: &Env, cx: &mut FnCx, indent: usize, ctx: Ctx) -> String {
         let inner_indent = if ctx == Ctx::Body { indent } else { indent + 1 };
         let entries: Vec<String> = h
@@ -1209,7 +1215,7 @@ impl<'a> Emitter<'a> {
             .iter()
             .map(|arm| {
                 let key = effect_key(&arm.effect);
-                let entry = self.handler_entry(&arm.handler, env, cx, inner_indent + 1);
+                let entry = self.handler_entry(arm, env, cx, inner_indent + 1);
                 format!("{key} => {entry}")
             })
             .collect();
@@ -1236,16 +1242,15 @@ impl<'a> Emitter<'a> {
     /// An `install` block: `hird_handlers:with_handlers(Entries, fun() ->
     /// Body end)`. Entries land in the runtime's process-independent default
     /// registry for the dynamic extent of the body (restored afterwards,
-    /// crash included) — where spawned actors' tool calls resolve. Keys and
-    /// binary-fun normalisation are the handler map's; the body itself still
-    /// runs against the unchanged in-scope map.
+    /// crash included) — where spawned actors' tool calls resolve. The body itself
+    /// still runs against the unchanged in-scope map.
     fn install(&self, inst: &IrInstall, env: &Env, cx: &mut FnCx, indent: usize) -> String {
         let entries: Vec<String> = inst
             .arms
             .iter()
             .map(|arm| {
                 let key = effect_key(&arm.effect);
-                let entry = self.handler_entry(&arm.handler, env, cx, indent + 2);
+                let entry = self.handler_entry(arm, env, cx, indent + 2);
                 format!("{{{key}, {entry}}}")
             })
             .collect();
@@ -1265,10 +1270,68 @@ impl<'a> Emitter<'a> {
         )
     }
 
-    /// One handler-map entry: the arm's implementation normalised to a binary
-    /// `fun(Args, Handlers)` the dispatcher can invoke uniformly, passing the
+    /// Bind both operands once. The dispatcher supplies the call's map
+    /// and type arguments, even when a different process installed the arm.
+    fn handler_entry(&self, arm: &IrHandleArm, env: &Env, cx: &mut FnCx, indent: usize) -> String {
+        let Some(wrapper) = &arm.wrapper else {
+            return self.plain_entry(&arm.handler, env, cx, indent);
+        };
+        let Some(Type::TyFn(params, _, row)) = self.effective_fn_type(wrapper, env) else {
+            unreachable!("checked wrapper is a function")
+        };
+        let inner = cx.fresh_internal("Inner");
+        let wrap = cx.fresh_internal("Wrapper");
+        let args = cx.fresh_internal("Args");
+        let map = cx.fresh_internal("Handlers");
+        let types = cx.fresh_internal("Types");
+        let arg = cx.fresh_internal("Arg");
+        let call = format!("{inner}({arg}, {map})");
+        let foreign = matches!(&arm.handler, IrExpr::Var(v)
+            if !env.scope.contains_key(&v.name) && self.externs.contains(v.name.as_str()));
+        let (types_head, result) = if foreign {
+            let tool = type_atom(&arm.effect.args()[0]);
+            (
+                types.clone(),
+                format!("hird_tool_dispatch:checked_result({tool}, {types}, {call})"),
+            )
+        } else {
+            (String::from("_"), call)
+        };
+        // A row-polymorphic wrapper expects a map-taking next even for
+        // a pure mock. The normalised inner already takes the call's map.
+        let extra = if matches!(params.first(), Some(Type::TyFn(_, _, r)) if takes_map(r)) {
+            ", _"
+        } else {
+            ""
+        };
+        let next = cx.fresh_internal("Next");
+        let trailing = if takes_map(&row) {
+            format!(", {map}")
+        } else {
+            String::new()
+        };
+        let inner_value = self.plain_entry(&arm.handler, env, cx, indent + 1);
+        let wrapper_value = self.expr(wrapper, env, cx, indent + 1, Ctx::Expr);
+        sequence(
+            &[
+                format!("{inner} = {inner_value},"),
+                format!("{wrap} = {wrapper_value},"),
+                format!(
+                    "fun({args}, {map}, {types_head}) ->\n\
+                     {pad}{next} = fun({arg}{extra}) -> {result} end,\n\
+                     {pad}{wrap}({next}, {args}{trailing})\n{}end",
+                    ind(indent + 1),
+                    pad = ind(indent + 2),
+                ),
+            ],
+            indent,
+            Ctx::Expr,
+        )
+    }
+
+    /// Normalise a handler to a binary `fun(Args, Handlers)`, passing the
     /// invocation-time map on iff the implementation is itself effectful.
-    fn handler_entry(&self, handler: &IrExpr, env: &Env, cx: &mut FnCx, indent: usize) -> String {
+    fn plain_entry(&self, handler: &IrExpr, env: &Env, cx: &mut FnCx, indent: usize) -> String {
         let args = cx.fresh_internal("Args");
         let map = cx.fresh_internal("Handlers");
         let effectful = self

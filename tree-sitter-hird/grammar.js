@@ -299,6 +299,7 @@ module.exports = grammar({
       choice(
         // These words still name ordinary values outside call position.
         alias('counter', $.identifier),
+        prec(-1, alias('wrap', $.identifier)),
         prec(-1, alias(choice('raise', 'tally', 'compare_and_set', 'now'), $.identifier)),
         $.identifier,
         $.type_identifier,
@@ -362,7 +363,14 @@ module.exports = grammar({
     _handler_arms: ($) => seq('{', optional(commaList($.handle_arm)), '}'),
 
     handle_arm: ($) =>
-      seq(field('effect', $._app_type), choice(...ARROW), field('handler', $._expression)),
+      seq(
+        field('effect', $._app_type),
+        choice(...ARROW),
+        field('handler', choice($.wrap_handler, $._expression)),
+      ),
+
+    wrap_handler: ($) =>
+      seq('wrap', '(', field('inner', $._expression), ',', field('wrapper', $._expression), ')'),
 
     // Actor and supervisor names are not first-class values, so these keyword
     // forms take a name rather than an expression in those positions.

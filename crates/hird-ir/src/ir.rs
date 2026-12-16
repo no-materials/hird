@@ -514,6 +514,9 @@ pub struct IrHandleArm {
     pub effect: Effect,
     /// The handler implementation (a function).
     pub handler: IrExpr,
+    /// A function receiving the inner handler as `next` and the tool arguments.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrapper: Option<Box<IrExpr>>,
 }
 
 /// An `install { effect → handler, … } in body` block: registry-backed
