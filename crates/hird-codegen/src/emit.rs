@@ -598,7 +598,7 @@ impl<'a> Emitter<'a> {
     /// of `params`, or `{adt, name, [S…]}` for any other type constructor —
     /// declared here, in another module, or predeclared (`Option`, `Next`),
     /// its constructors found at runtime among every module's tables. A type
-    /// with no wire form (a function, a process reference, `Clock`, `Counter`) is
+    /// with no wire form (a function, a process reference, `Clock`, `Counter`, `Gate`) is
     /// `dynamic`: the checker keeps those out of every tool's reach, so only
     /// a constructor field no tool touches renders one.
     fn wire_shape(&self, ty: &Type, params: &[String]) -> String {
@@ -632,7 +632,7 @@ impl<'a> Emitter<'a> {
                     let index = params.iter().position(|p| p == n).unwrap_or(0);
                     format!("{{param, {index}}}")
                 }
-                ("Pid" | "ReplyTo" | "Clock" | "Counter", _)
+                ("Pid" | "ReplyTo" | "Clock" | "Counter" | "Gate", _)
                     if !self.type_defs.contains_key(name.as_str()) =>
                 {
                     String::from("dynamic")
@@ -972,6 +972,22 @@ impl<'a> Emitter<'a> {
                 let old = self.expr(&e.old, env, cx, indent, Ctx::Expr);
                 let new = self.expr(&e.new, env, cx, indent, Ctx::Expr);
                 format!("hird_counter_rt:compare_and_set({counter}, {old}, {new})")
+            }
+            IrExpr::Gate(_) => String::from("hird_gate_rt:new()"),
+            IrExpr::GateAsk(e) => {
+                let gate = self.expr(&e.gate, env, cx, indent, Ctx::Expr);
+                let payload = self.expr(&e.payload, env, cx, indent, Ctx::Expr);
+                format!("hird_gate_rt:ask({gate}, {payload})")
+            }
+            IrExpr::GateTake(e) => {
+                let gate = self.expr(&e.gate, env, cx, indent, Ctx::Expr);
+                format!("hird_gate_rt:take({gate})")
+            }
+            IrExpr::GateAnswer(e) => {
+                let gate = self.expr(&e.gate, env, cx, indent, Ctx::Expr);
+                let ticket = self.expr(&e.ticket, env, cx, indent, Ctx::Expr);
+                let allow = self.expr(&e.allow, env, cx, indent, Ctx::Expr);
+                format!("hird_gate_rt:answer({gate}, {ticket}, {allow})")
             }
             IrExpr::Now(e) => {
                 let clock = self.expr(&e.clock, env, cx, indent, Ctx::Expr);
@@ -2034,6 +2050,10 @@ fn expr_type(expr: &IrExpr) -> Type {
         IrExpr::Counter(e) => e.result_type.clone(),
         IrExpr::Tally(e) => e.result_type.clone(),
         IrExpr::CompareAndSet(e) => e.result_type.clone(),
+        IrExpr::Gate(e) => e.result_type.clone(),
+        IrExpr::GateAsk(e) => e.result_type.clone(),
+        IrExpr::GateTake(e) => e.result_type.clone(),
+        IrExpr::GateAnswer(e) => e.result_type.clone(),
         IrExpr::Now(e) => e.result_type.clone(),
         IrExpr::Raise(e) => e.result_type.clone(),
         IrExpr::Clock(c) => c.result_type.clone(),

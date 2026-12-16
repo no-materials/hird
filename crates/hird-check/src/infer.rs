@@ -36,7 +36,7 @@ use crate::{
 
 /// Only a dispatched handler may observe these effects.
 fn is_handler_only(effect: &Effect) -> bool {
-    matches!(effect.head().as_str(), "Tally" | "Now")
+    matches!(effect.head().as_str(), "Tally" | "Now" | "Approval")
 }
 
 impl Checker {
@@ -197,6 +197,43 @@ impl Checker {
                 self.check_argument(e.new_value(), Type::int())?;
                 self.add_effects(
                     &EffectRow::closed([Effect::named("Tally")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::bool())
+            }
+            Expr::Gate(e) => {
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Gate")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::con("Gate", Vec::new()))
+            }
+            Expr::GateAsk(e) => {
+                self.check_argument(e.gate(), Type::con("Gate", Vec::new()))?;
+                self.check_argument(e.payload(), Type::string())?;
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Approval")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::bool())
+            }
+            Expr::GateTake(e) => {
+                self.check_argument(e.gate(), Type::con("Gate", Vec::new()))?;
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Approval")]),
+                    node_span(e.syntax(), self.source_id),
+                );
+                Ok(Type::record([
+                    (Label::new("ticket"), Type::int()),
+                    (Label::new("payload"), Type::string()),
+                ]))
+            }
+            Expr::GateAnswer(e) => {
+                self.check_argument(e.gate(), Type::con("Gate", Vec::new()))?;
+                self.check_argument(e.ticket(), Type::int())?;
+                self.check_argument(e.allow(), Type::bool())?;
+                self.add_effects(
+                    &EffectRow::closed([Effect::named("Approval")]),
                     node_span(e.syntax(), self.source_id),
                 );
                 Ok(Type::bool())
@@ -645,7 +682,7 @@ impl Checker {
                     span,
                     format!(
                         "handler for tool `{tool}` must have a closed row containing only \
-                         `Tally`, `Now` or an `Exn<…>` the tool declares, but its row is `{row}`"
+                         `Approval`, `Tally`, `Now` or an `Exn<…>` the tool declares, but its row is `{row}`"
                     ),
                 );
             }

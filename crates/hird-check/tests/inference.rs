@@ -1236,6 +1236,7 @@ fn tool_handler_rows_are_closed_and_restricted() {
             "Stand",
             "Clock",
             "Counter",
+            "Gate",
             "Supervise",
             "Custom",
             "Exn<Int>",
@@ -1274,6 +1275,9 @@ fn tool_handlers_can_raise_only_declared_errors() {
 #[test]
 fn handler_only_operations_cannot_escape_through_helpers() {
     for body in [
+        "fn main() -> Bool ! {Gate, Approval} = gate_ask(gate(), \"api\")",
+        "fn main() ! {Gate, Approval} = gate_take(gate())",
+        "fn main() -> Bool ! {Gate, Approval} = gate_answer(gate(), 1, True)",
         "fn main() -> Int ! {Counter, Tally} = tally(counter(), 0)",
         "fn main() ! {Clock, Now} = now(clock())",
         "fn read(c: Counter) -> Bool ! {Tally} = compare_and_set(c, 0, 1)\n\
@@ -1291,6 +1295,11 @@ fn handler_only_operations_cannot_escape_through_helpers() {
 fn actor_entry_points_reject_handler_effects_and_install() {
     for (effect, helper, code) in [
         ("Clock, Now", "now(clock())", CheckCode::C0070),
+        (
+            "Gate, Approval",
+            "gate_take(gate()).ticket",
+            CheckCode::C0070,
+        ),
         ("Counter, Tally", "tally(counter(), 0)", CheckCode::C0070),
         (
             "Install",
@@ -1326,6 +1335,27 @@ fn start_arguments_cannot_read_time() {
                   supervisor Sup { strategy: one_for_one, intensity: 1, period: 1,\n\
                     children: [{id: w, actor: Worker, start_args: now(clock()), restart: permanent}] }";
     assert_eq!(codes(source), [CheckCode::C0070]);
+}
+
+#[test]
+fn gates_are_opaque_and_cannot_store_continuations() {
+    for source in [
+        "tool Leak : { g: Gate } -> Int",
+        "type alias Hidden = { g: Gate }\ntool Leak : {} -> Hidden",
+    ] {
+        assert_eq!(codes(source), [CheckCode::C0032], "{source}");
+    }
+    for source in [
+        "fn f() = gate_take(1)",
+        "fn f(g: Gate) = gate_answer(g, True, False)",
+        "fn f(g: Gate) = gate_answer(g, 1, 0)",
+        "tool Run : { n: Int } -> Bool\n\
+         fn mock(a: { n: Int }) -> Bool = True\n\
+         fn f(g: Gate) -> () =\n\
+           handle { Tool<Run> -> wrap(mock, \\next a -> gate_ask(g, next)) } in ()",
+    ] {
+        assert_eq!(codes(source), [CheckCode::C0001], "{source}");
+    }
 }
 
 #[test]

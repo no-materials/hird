@@ -379,6 +379,14 @@ pub enum IrExpr {
     Tally(IrTally),
     /// `compare_and_set(counter, old, new)`
     CompareAndSet(IrCompareAndSet),
+    /// `gate()`
+    Gate(IrGate),
+    /// `gate_ask(gate, payload)`
+    GateAsk(IrGateAsk),
+    /// `gate_take(gate)`
+    GateTake(IrGateTake),
+    /// `gate_answer(gate, ticket, allow)`
+    GateAnswer(IrGateAnswer),
     /// `now(clock)`
     Now(IrNow),
     /// `raise(error)`
@@ -606,6 +614,50 @@ pub struct IrCompareAndSet {
     /// The `new` argument.
     pub new: Box<IrExpr>,
     /// The expression's type is Bool.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Creates an approval gate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrGate {
+    /// The expression's type.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Parks until the ticket receives a verdict.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrGateAsk {
+    /// The `gate` argument.
+    pub gate: Box<IrExpr>,
+    /// The `payload` argument.
+    pub payload: Box<IrExpr>,
+    /// The expression's type.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Waits for the next ticket and its payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrGateTake {
+    /// The `gate` argument.
+    pub gate: Box<IrExpr>,
+    /// The expression's type.
+    #[serde(serialize_with = "serialize_type")]
+    pub result_type: Type,
+}
+
+/// Answers a taken ticket once and reports success.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IrGateAnswer {
+    /// The `gate` argument.
+    pub gate: Box<IrExpr>,
+    /// The `ticket` argument.
+    pub ticket: Box<IrExpr>,
+    /// The `allow` argument.
+    pub allow: Box<IrExpr>,
+    /// The expression's type.
     #[serde(serialize_with = "serialize_type")]
     pub result_type: Type,
 }

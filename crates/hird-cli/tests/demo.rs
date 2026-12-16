@@ -706,6 +706,7 @@ fn committed_demo_baselines_are_current() {
         ("heartbeat", "heartbeat.hird"),
         ("agent_fleet", "agent_fleet"),
         ("interception", "interception"),
+        ("approval", "approval"),
     ] {
         let baseline = demo.join("effect-baselines").join(format!("{name}.json"));
         let output = hird(&[
@@ -907,5 +908,102 @@ fn injected_faults_exhaust_the_same_restart_budget_on_replay() {
             pair[1]["result"]["err"],
             serde_json::json!({"ctor":"Fault","args":[n]})
         );
+    }
+}
+
+/// Replay can finish the agent before the approver. Compare each actor's
+/// calls in order and observe the denied actor's exit directly.
+#[test]
+fn approval_replays_both_sides_without_running_handlers() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("approval");
+    let source = demo_path().with_file_name("approval");
+    let build = hird(&[
+        "build",
+        source.to_str().unwrap(),
+        "-o",
+        dir.join("out").to_str().unwrap(),
+    ]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    let run = |mode: &str| {
+        let result = Command::new("erl")
+            .current_dir(&dir)
+            .args([
+                "-noshell",
+                "-pa",
+                "out",
+                "-mode_name",
+                mode,
+                "-eval",
+                r#"
+                process_flag(trap_exit, true),
+                {ok, _} = timer:apply_after(30000, erlang, halt, [2]),
+                ok = hird_process:name(<<"main">>),
+                Table = hird_approval:hird_tools@(),
+                {ok, [[Mode]]} = init:get_argument(mode_name),
+                {ok, _} = hird_audit:start_link([{sink, {file, Mode ++ ".jsonl"}}, {tools, Table}]),
+                Expected = case Mode of
+                    "live" -> 2;
+                    "replay" ->
+                        {ok, _} = hird_replay:start_link("live.jsonl", [Table]),
+                        0
+                end,
+                Calls = [{release, deploy, 1}, {hird_gate_rt, ask, 2},
+                         {hird_gate_rt, take, 1}, {hird_gate_rt, answer, 3}],
+                lists:foreach(fun({M, _, _} = F) ->
+                    {module, M} = code:ensure_loaded(M),
+                    1 = erlang:trace_pattern(F, true, [call_count])
+                end, Calls),
+                ok = hird_approval:main(#{}),
+                {'EXIT', _} = (catch hird_approval:production(hird_gate_rt:new(), <<"db">>, #{})),
+                receive {'EXIT', _, {bad_return_value, {hird_exn, {denied, <<"db">>}}}} -> ok
+                after 5000 -> error(missing_denial)
+                end,
+                lists:foreach(fun(F) ->
+                    {call_count, Expected} = erlang:trace_info(F, call_count)
+                end, Calls),
+                ok = hird_audit:sync(),
+                case Mode of "replay" -> ok = hird_replay:finish(); "live" -> ok end,
+                halt(0)."#,
+            ])
+            .output()
+            .unwrap();
+        let reports = format!("{} {}", stdout(&result), stderr(&result));
+        assert!(result.status.success(), "{mode}: {reports}");
+        assert!(!reports.contains("replay_divergence"), "{mode}: {reports}");
+        let log = fs::read_to_string(dir.join(format!("{mode}.jsonl"))).unwrap();
+        let mut calls: Vec<serde_json::Value> = strip_timestamps(&log)
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        calls.sort_by(|a, b| a["caller"].as_str().cmp(&b["caller"].as_str()));
+        calls
+    };
+    let calls = run("live");
+    assert_eq!(calls, run("replay"));
+    assert_eq!(calls.len(), 8);
+    for deploy in &calls[..2] {
+        assert_eq!(deploy["tool"], "Deploy");
+        assert_eq!(deploy["result"]["ok"], "deployed api");
+    }
+    assert_eq!(calls[2]["tool"], "Deploy");
+    assert_eq!(
+        calls[2]["result"]["err"],
+        serde_json::json!({"ctor":"Denied","args":["db"]})
+    );
+    assert_eq!(calls[3]["result"]["ok"]["ctor"], "None");
+    for (pair, (service, verdict)) in calls[4..]
+        .chunks_exact(2)
+        .zip([("api", "True"), ("db", "False")])
+    {
+        assert_eq!(pair[0]["tool"], "NextApproval");
+        let item = &pair[0]["result"]["ok"]["args"][0];
+        assert_eq!(item["payload"], service);
+        assert_eq!(pair[1]["tool"], "Approve");
+        assert_eq!(pair[1]["args"]["ticket"], item["ticket"]);
+        assert_eq!(pair[1]["args"]["allow"]["ctor"], verdict);
+        assert_eq!(pair[1]["result"]["ok"]["ctor"], "True");
     }
 }

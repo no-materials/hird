@@ -88,6 +88,9 @@ dispatcher.
 - `hird_counter_rt.erl` — a shared signed 64-bit counter backed by one
   atomics slot. `new/0` starts it at zero. Tool handlers call `tally/2`
   to add and read, and `compare_and_set/3` for conditional updates.
+- `hird_gate_rt.erl` pairs parked `ask/2` and `take/1` calls in FIFO
+  order. `answer/3` releases the caller for a single ticket. The server
+  monitors parked callers and exits with its creator.
 - `hird_clock.erl` — the clock capability. `now/1` returns wall-clock
   milliseconds for tool handlers. `real/0` is what `clock()`
   lowers to, and `schedule/4` is `schedule(clock, pid, msg, delay_ms)`:

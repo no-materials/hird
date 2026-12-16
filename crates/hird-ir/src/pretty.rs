@@ -125,6 +125,10 @@ fn expr_prec(expr: &IrExpr) -> u8 {
         | IrExpr::Counter(_)
         | IrExpr::Tally(_)
         | IrExpr::CompareAndSet(_)
+        | IrExpr::Gate(_)
+        | IrExpr::GateAsk(_)
+        | IrExpr::GateTake(_)
+        | IrExpr::GateAnswer(_)
         | IrExpr::Now(_)
         | IrExpr::Raise(_)
         | IrExpr::Clock(_)
@@ -491,6 +495,24 @@ fn collect_expr_effects(expr: &IrExpr, out: &mut BTreeMap<String, usize>) {
             collect_expr_effects(&e.counter, out);
             collect_expr_effects(&e.old, out);
             collect_expr_effects(&e.new, out);
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::Gate(e) => {
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::GateAsk(e) => {
+            collect_expr_effects(&e.gate, out);
+            collect_expr_effects(&e.payload, out);
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::GateTake(e) => {
+            collect_expr_effects(&e.gate, out);
+            collect_type_effects(&e.result_type, out);
+        }
+        IrExpr::GateAnswer(e) => {
+            collect_expr_effects(&e.gate, out);
+            collect_expr_effects(&e.ticket, out);
+            collect_expr_effects(&e.allow, out);
             collect_type_effects(&e.result_type, out);
         }
         IrExpr::Now(e) => {
@@ -972,6 +994,28 @@ impl Printer {
                 self.expr(&e.old, PREC_LOW);
                 self.push(", ");
                 self.expr(&e.new, PREC_LOW);
+                self.push(")");
+            }
+            IrExpr::Gate(_) => self.push("gate()"),
+            IrExpr::GateAsk(e) => {
+                self.push("gate_ask(");
+                self.expr(&e.gate, PREC_LOW);
+                self.push(", ");
+                self.expr(&e.payload, PREC_LOW);
+                self.push(")");
+            }
+            IrExpr::GateTake(e) => {
+                self.push("gate_take(");
+                self.expr(&e.gate, PREC_LOW);
+                self.push(")");
+            }
+            IrExpr::GateAnswer(e) => {
+                self.push("gate_answer(");
+                self.expr(&e.gate, PREC_LOW);
+                self.push(", ");
+                self.expr(&e.ticket, PREC_LOW);
+                self.push(", ");
+                self.expr(&e.allow, PREC_LOW);
                 self.push(")");
             }
             IrExpr::Now(e) => {

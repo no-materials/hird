@@ -1283,6 +1283,12 @@ impl<'src, 'tok> Parser<'src, 'tok> {
                     "compare_and_set" => {
                         self.parse_call_form(SyntaxKind::COMPARE_AND_SET_EXPR, 3, 0);
                     }
+                    "gate" if self.nth(2) == SyntaxKind::R_PAREN => {
+                        self.parse_nullary_form(SyntaxKind::GATE_EXPR);
+                    }
+                    "gate_ask" => self.parse_call_form(SyntaxKind::GATE_ASK_EXPR, 2, 0),
+                    "gate_take" => self.parse_call_form(SyntaxKind::GATE_TAKE_EXPR, 1, 0),
+                    "gate_answer" => self.parse_call_form(SyntaxKind::GATE_ANSWER_EXPR, 3, 0),
                     "now" => self.parse_call_form(SyntaxKind::NOW_EXPR, 1, 0),
                     "raise" => self.parse_call_form(SyntaxKind::RAISE_EXPR, 1, 0),
                     _ => self.parse_atom_expr(),

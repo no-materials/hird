@@ -1,0 +1,80 @@
+module Approval
+
+extern module "release.erl"
+
+type alias DeployArgs = { service: String }
+type DeployError = Denied(String) | Unavailable
+tool Deploy : DeployArgs → String ! {Exn<DeployError>}
+extern fn erl_deploy(a: DeployArgs) → String ! {Exn<DeployError>} = "release":"deploy"
+
+actor Agent {
+  state: String,
+  message: Job = | Run(String) | Result(ReplyTo<String>),
+
+  init: fn() ! {} = "",
+
+  handle Run(service), st ! {Tool<Deploy>, Exn<DeployError>} =
+    Continue(deploy({ service: service })),
+
+  handle Result(to), st ! {Send<String>} =
+    reply(to, st);
+    Stop,
+} ! {Tool<Deploy>, Exn<DeployError>, Send<String>}
+
+type alias Pending = { ticket: Int, payload: String }
+type alias Decision = { ticket: Int, allow: Bool }
+tool NextApproval : {} → Option<Pending>
+tool Approve : Decision → Bool
+
+fn answer(g: Gate, a: Decision) → Bool ! {Approval} =
+  gate_answer(g, a.ticket, a.allow)
+
+actor Approver {
+  state: String,
+  message: Review = | Decide(ReplyTo<Bool>),
+
+  init: fn(allowed: String) ! {} = allowed,
+
+  handle Decide(to), allowed ! {Tool<NextApproval>, Tool<Approve>, Send<Bool>} =
+    let accepted = match next_approval({}) {
+      None → True,
+      Some(item) → approve({ ticket: item.ticket, allow: item.payload == allowed }),
+    } in
+    reply(to, accepted);
+    Stop,
+} ! {Tool<NextApproval>, Tool<Approve>, Send<Bool>}
+
+fn gated(g: Gate, next: DeployArgs → String ! {Exn<DeployError>}, a: DeployArgs)
+  → String ! {Approval, Exn<DeployError>} =
+  if gate_ask(g, a.service) then next(a) else raise(Denied(a.service))
+
+// Join both actors inside the install, even when replay skips the wait.
+fn run(service: String)
+  → String ! {Spawn<Job>, Send<Job>, Await<String>, Spawn<Review>, Send<Review>, Await<Bool>} =
+  let agent = spawn(Agent) in
+  send(agent, Run(service));
+  let _ = request(spawn(Approver, "api"), Decide) in
+  request(agent, Result)
+
+fn staging(service: String)
+  → String ! {Install, Spawn<Job>, Send<Job>, Await<String>,
+              Spawn<Review>, Send<Review>, Await<Bool>} =
+  install {
+    Tool<Deploy> → erl_deploy,
+    Tool<NextApproval> → λa → None,
+    Tool<Approve> → λa → False,
+  } in run(service)
+
+pub fn production(g: Gate, service: String)
+  → String ! {Install, Spawn<Job>, Send<Job>, Await<String>,
+              Spawn<Review>, Send<Review>, Await<Bool>} =
+  install {
+    Tool<Deploy> → wrap(erl_deploy, λnext a → gated(g, next, a)),
+    Tool<NextApproval> → λa → Some(gate_take(g)),
+    Tool<Approve> → λa → answer(g, a),
+  } in run(service)
+
+fn main() → () ! {Gate, Install, Spawn<Job>, Send<Job>, Await<String>,
+                  Spawn<Review>, Send<Review>, Await<Bool>} =
+  let _ = staging("api") in
+  let _ = production(gate(), "api") in ()

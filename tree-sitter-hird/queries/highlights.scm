@@ -32,7 +32,7 @@
 
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "Int" "Float" "String" "Bool" "List" "Option" "Pid" "ReplyTo" "Counter"))
+    "Int" "Float" "String" "Bool" "List" "Option" "Pid" "ReplyTo" "Counter" "Gate"))
 
 ((type_identifier) @constant.builtin
   (#any-of? @constant.builtin "True" "False"))
@@ -191,6 +191,10 @@
 [
   "wrap"
   "counter"
+  "gate"
+  "gate_ask"
+  "gate_take"
+  "gate_answer"
   "tally"
   "compare_and_set"
   "now"

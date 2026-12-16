@@ -44,11 +44,12 @@ use hird_types::{Effect, EffectRow, Type};
 use crate::ir::{
     IrActorDef, IrActorHandler, IrActorInit, IrApp, IrArm, IrBindPat, IrChild, IrChildSpec,
     IrClock, IrCompareAndSet, IrConstructor, IrConstructorDef, IrConstructorPat, IrCounter,
-    IrCrash, IrDecl, IrExpr, IrExternModule, IrExternRef, IrField, IrFnDef, IrHandle, IrHandleArm,
-    IrInstall, IrLambda, IrLet, IrList, IrListPat, IrLiteral, IrLiteralPat, IrMatch, IrModule,
-    IrNow, IrParam, IrPattern, IrRaise, IrRecord, IrRecordField, IrReply, IrRequest, IrSchedule,
-    IrSelf, IrSend, IrSpan, IrSpawn, IrStand, IrSupervise, IrSupervisorDef, IrTally, IrToolDef,
-    IrToolRef, IrTuple, IrTuplePat, IrTypeDef, IrVar, IrWildcardPat, LiteralValue,
+    IrCrash, IrDecl, IrExpr, IrExternModule, IrExternRef, IrField, IrFnDef, IrGate, IrGateAnswer,
+    IrGateAsk, IrGateTake, IrHandle, IrHandleArm, IrInstall, IrLambda, IrLet, IrList, IrListPat,
+    IrLiteral, IrLiteralPat, IrMatch, IrModule, IrNow, IrParam, IrPattern, IrRaise, IrRecord,
+    IrRecordField, IrReply, IrRequest, IrSchedule, IrSelf, IrSend, IrSpan, IrSpawn, IrStand,
+    IrSupervise, IrSupervisorDef, IrTally, IrToolDef, IrToolRef, IrTuple, IrTuplePat, IrTypeDef,
+    IrVar, IrWildcardPat, LiteralValue,
 };
 
 /// Lowers one checked module into IR.
@@ -409,6 +410,28 @@ impl Lowerer<'_> {
                 new: Box::new(
                     self.lower_expr(&e.new_value().expect("missing compare_and_set argument")),
                 ),
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::Gate(e) => IrExpr::Gate(IrGate {
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::GateAsk(e) => IrExpr::GateAsk(IrGateAsk {
+                gate: Box::new(self.lower_expr(&e.gate().expect("missing gate_ask argument"))),
+                payload: Box::new(
+                    self.lower_expr(&e.payload().expect("missing gate_ask argument")),
+                ),
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::GateTake(e) => IrExpr::GateTake(IrGateTake {
+                gate: Box::new(self.lower_expr(&e.gate().expect("missing gate_take argument"))),
+                result_type: self.node_type(e.syntax()),
+            }),
+            Expr::GateAnswer(e) => IrExpr::GateAnswer(IrGateAnswer {
+                gate: Box::new(self.lower_expr(&e.gate().expect("missing gate_answer argument"))),
+                ticket: Box::new(
+                    self.lower_expr(&e.ticket().expect("missing gate_answer argument")),
+                ),
+                allow: Box::new(self.lower_expr(&e.allow().expect("missing gate_answer argument"))),
                 result_type: self.node_type(e.syntax()),
             }),
             Expr::Now(e) => IrExpr::Now(IrNow {

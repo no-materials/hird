@@ -273,6 +273,14 @@ pub enum SyntaxKind {
     TALLY_EXPR,
     /// Replaces the expected count and reports success.
     COMPARE_AND_SET_EXPR,
+    /// Creates an approval gate.
+    GATE_EXPR,
+    /// Parks until the ticket receives a verdict.
+    GATE_ASK_EXPR,
+    /// Waits for the next ticket and its payload.
+    GATE_TAKE_EXPR,
+    /// Answers a taken ticket once and reports success.
+    GATE_ANSWER_EXPR,
     /// Reads wall-clock milliseconds.
     NOW_EXPR,
     /// Raises a domain error.

@@ -376,3 +376,30 @@ fn f() = install { Tool<Llm> -> wrap(erl_llm, \next a -> next(a)) } in
             (identifier)
             (identifier)))
         (unit)))))
+
+==================
+Approval gates
+==================
+
+fn f() = gate_ask(gate(), payload)
+fn g() = gate_answer(gate, gate_take(gate).ticket, allow)
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (gate_ask_expression
+      (gate_expression)
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (gate_answer_expression
+      (identifier)
+      (field_expression
+        (gate_take_expression
+          (identifier))
+        (identifier))
+      (identifier))))

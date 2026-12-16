@@ -199,6 +199,8 @@ and replay specification.
 The [tool handler examples](demo/interception/) show how to meter tokens
 over a mock and an Erlang implementation, deny calls over budget,
 rate-limit deployments, and replay a supervised worker's failures.
+The [approval demo](demo/approval/) runs the same agent in staging and
+production. Only production waits for a verdict before deploying.
 
 ## LLM tooling (MCP)
 

@@ -1037,6 +1037,68 @@ impl CompareAndSetExpr {
 }
 
 ast_node! {
+    /// Creates an approval gate.
+    GateExpr => GATE_EXPR
+}
+
+ast_node! {
+    /// Parks until the ticket receives a verdict.
+    GateAskExpr => GATE_ASK_EXPR
+}
+
+impl GateAskExpr {
+    /// The `gate` argument.
+    #[must_use]
+    pub fn gate(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+
+    /// The `payload` argument.
+    #[must_use]
+    pub fn payload(&self) -> Option<Expr> {
+        exprs(&self.0).nth(1)
+    }
+}
+
+ast_node! {
+    /// Waits for the next ticket and its payload.
+    GateTakeExpr => GATE_TAKE_EXPR
+}
+
+impl GateTakeExpr {
+    /// The `gate` argument.
+    #[must_use]
+    pub fn gate(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+}
+
+ast_node! {
+    /// Answers a taken ticket once and reports success.
+    GateAnswerExpr => GATE_ANSWER_EXPR
+}
+
+impl GateAnswerExpr {
+    /// The `gate` argument.
+    #[must_use]
+    pub fn gate(&self) -> Option<Expr> {
+        first_expr(&self.0)
+    }
+
+    /// The `ticket` argument.
+    #[must_use]
+    pub fn ticket(&self) -> Option<Expr> {
+        exprs(&self.0).nth(1)
+    }
+
+    /// The `allow` argument.
+    #[must_use]
+    pub fn allow(&self) -> Option<Expr> {
+        exprs(&self.0).nth(2)
+    }
+}
+
+ast_node! {
     /// Reads wall-clock milliseconds.
     NowExpr => NOW_EXPR
 }
@@ -1443,6 +1505,14 @@ pub enum Expr {
     Tally(TallyExpr),
     /// `compare_and_set(counter, old, new)`
     CompareAndSet(CompareAndSetExpr),
+    /// `gate()`
+    Gate(GateExpr),
+    /// `gate_ask(gate, payload)`
+    GateAsk(GateAskExpr),
+    /// `gate_take(gate)`
+    GateTake(GateTakeExpr),
+    /// `gate_answer(gate, ticket, allow)`
+    GateAnswer(GateAnswerExpr),
     /// `now(clock)`
     Now(NowExpr),
     /// `raise(error)`
@@ -1500,6 +1570,10 @@ impl Expr {
             SyntaxKind::COUNTER_EXPR => Self::Counter(CounterExpr(node)),
             SyntaxKind::TALLY_EXPR => Self::Tally(TallyExpr(node)),
             SyntaxKind::COMPARE_AND_SET_EXPR => Self::CompareAndSet(CompareAndSetExpr(node)),
+            SyntaxKind::GATE_EXPR => Self::Gate(GateExpr(node)),
+            SyntaxKind::GATE_ASK_EXPR => Self::GateAsk(GateAskExpr(node)),
+            SyntaxKind::GATE_TAKE_EXPR => Self::GateTake(GateTakeExpr(node)),
+            SyntaxKind::GATE_ANSWER_EXPR => Self::GateAnswer(GateAnswerExpr(node)),
             SyntaxKind::NOW_EXPR => Self::Now(NowExpr(node)),
             SyntaxKind::RAISE_EXPR => Self::Raise(RaiseExpr(node)),
             SyntaxKind::CLOCK_EXPR => Self::Clock(ClockExpr(node)),
@@ -1560,6 +1634,10 @@ impl Expr {
             Self::Counter(n) => Some(n.syntax()),
             Self::Tally(n) => Some(n.syntax()),
             Self::CompareAndSet(n) => Some(n.syntax()),
+            Self::Gate(n) => Some(n.syntax()),
+            Self::GateAsk(n) => Some(n.syntax()),
+            Self::GateTake(n) => Some(n.syntax()),
+            Self::GateAnswer(n) => Some(n.syntax()),
             Self::Now(n) => Some(n.syntax()),
             Self::Raise(n) => Some(n.syntax()),
             Self::Clock(n) => Some(n.syntax()),

@@ -204,7 +204,7 @@ fn map(f: a → b ! {r}, xs: List<a>) → List<b> ! {r} = ...
 User effect heads are declared like types (`effect Log`,
 `effect Audit<t>`). The heads the compiler knows — `Tool`, `Send`, `Await`,
 `Spawn`, `Schedule`, `Exn`, `Install`, `Supervise`, `Stand`, `Clock`, `Counter`,
-`Tally` and `Now` — are built in and need no declaration.
+`Gate`, `Approval`, `Tally` and `Now` — are built in and need no declaration.
 
 ### Tools
 
@@ -259,7 +259,8 @@ populated by `install { … } in body`: entries are visible to all
 processes for the body's dynamic extent, then restored. Install from
 `main` or its helpers. A tool handler in either block may raise the
 tool's declared error with `raise(e)`, operate a captured counter
-(`Tally`), or read a captured clock (`Now`). Replay skips the handler
+(`Tally`), read a captured clock (`Now`) or wait for a verdict on a
+captured [gate](../demo/approval/) (`Approval`). Replay skips the handler
 and serves the recorded result or error. `install` adds `Install` and
 preserves the body's tool effects. The handlers run later, in whatever
 process calls the tool.

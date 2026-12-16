@@ -152,7 +152,7 @@ pub enum CheckCode {
     /// not yet lowered. Never emitted; kept so codes stay stable.
     C0050,
     /// A tool handler has an open row or an effect other than a declared
-    /// error, `Tally` or `Now`. Non-tool installed handlers must be pure.
+    /// error, `Approval`, `Tally` or `Now`. Non-tool installed handlers must be pure.
     C0051,
     /// A `supervise` or `child` expression names a supervisor that is not
     /// declared.
@@ -189,7 +189,7 @@ pub enum CheckCode {
     /// unknown at compile time, so its invocation records have no wire shape.
     C0062,
     /// A type, alias, tool, or message type takes the name of a built-in
-    /// type (`Int`, `Float`, `String`, `List`, `Pid`, `ReplyTo`, `Clock`, `Counter`).
+    /// type (`Int`, `Float`, `String`, `List`, `Pid`, `ReplyTo`, `Clock`, `Counter`, `Gate`).
     C0063,
     /// An extern names no Erlang function (`= "module":"function"`), or its
     /// function name is not a plain Erlang atom.

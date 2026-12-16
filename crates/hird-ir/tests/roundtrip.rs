@@ -20,11 +20,11 @@ use hird_ast::{AstNode, SourceFile};
 use hird_ir::{
     IrActorDef, IrActorHandler, IrActorInit, IrApp, IrArm, IrBindPat, IrChild, IrChildSpec,
     IrClock, IrCompareAndSet, IrConstructor, IrConstructorPat, IrCounter, IrCrash, IrDecl, IrExpr,
-    IrExternRef, IrField, IrFnDef, IrHandle, IrHandleArm, IrInstall, IrLambda, IrLet, IrList,
-    IrListPat, IrLiteral, IrLiteralPat, IrMatch, IrModule, IrNow, IrParam, IrPattern, IrRaise,
-    IrRecord, IrRecordField, IrReply, IrRequest, IrSchedule, IrSelf, IrSend, IrSpan, IrSpawn,
-    IrStand, IrSupervise, IrSupervisorDef, IrTally, IrTuple, IrTuplePat, IrVar, IrWildcardPat,
-    lower_module, pretty_print,
+    IrExternRef, IrField, IrFnDef, IrGate, IrGateAnswer, IrGateAsk, IrGateTake, IrHandle,
+    IrHandleArm, IrInstall, IrLambda, IrLet, IrList, IrListPat, IrLiteral, IrLiteralPat, IrMatch,
+    IrModule, IrNow, IrParam, IrPattern, IrRaise, IrRecord, IrRecordField, IrReply, IrRequest,
+    IrSchedule, IrSelf, IrSend, IrSpan, IrSpawn, IrStand, IrSupervise, IrSupervisorDef, IrTally,
+    IrTuple, IrTuplePat, IrVar, IrWildcardPat, lower_module, pretty_print,
 };
 use hird_types::{Effect, EffectRow, RowVar, Type};
 use proptest::prelude::*;
@@ -418,6 +418,24 @@ fn canon_expr(expr: &IrExpr, map: &mut VarMap) -> IrExpr {
             new: Box::new(canon_expr(&e.new, map)),
             result_type: canon_type(&e.result_type, map),
         }),
+        IrExpr::Gate(e) => IrExpr::Gate(IrGate {
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::GateAsk(e) => IrExpr::GateAsk(IrGateAsk {
+            gate: Box::new(canon_expr(&e.gate, map)),
+            payload: Box::new(canon_expr(&e.payload, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::GateTake(e) => IrExpr::GateTake(IrGateTake {
+            gate: Box::new(canon_expr(&e.gate, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
+        IrExpr::GateAnswer(e) => IrExpr::GateAnswer(IrGateAnswer {
+            gate: Box::new(canon_expr(&e.gate, map)),
+            ticket: Box::new(canon_expr(&e.ticket, map)),
+            allow: Box::new(canon_expr(&e.allow, map)),
+            result_type: canon_type(&e.result_type, map),
+        }),
         IrExpr::Now(e) => IrExpr::Now(IrNow {
             clock: Box::new(canon_expr(&e.clock, map)),
             result_type: canon_type(&e.result_type, map),
@@ -735,6 +753,10 @@ fn handle_block_round_trips() {
 fn handler_operations_round_trip() {
     assert_roundtrips(
         "type Failure = Busy\n\
+         fn open_gate() -> Gate ! {Gate} = gate()\n\
+         fn ask(g: Gate) -> Bool ! {Approval} = gate_ask(g, \"release\")\n\
+         fn decide(g: Gate) -> Bool ! {Approval} =\n\
+           let item = gate_take(g) in gate_answer(g, item.ticket, True)\n\
          fn fresh() -> Counter ! {Counter} = counter()\n\
          fn claim(c: Counter, clock: Clock) -> Int ! {Tally, Now, Exn<Failure>} =\n\
            if compare_and_set(c, 0, now(clock)) then tally(c, 0) else raise(Busy)",

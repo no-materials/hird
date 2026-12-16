@@ -1,0 +1,19 @@
+---
+source: crates/hird-cli/tests/timings.rs
+expression: counters(&report)
+---
+{
+  "cst_nodes": 288,
+  "effect_row_merges": 94,
+  "emulator_boots": 0,
+  "erl_bytes": 0,
+  "exhaustiveness_rows": 12,
+  "exhaustiveness_witnesses": 5,
+  "modules": 1,
+  "modules_compiled": 0,
+  "modules_reused": 0,
+  "subst_slots": 34,
+  "tokens": 763,
+  "typed_nodes": 169,
+  "unify_calls": 145
+}

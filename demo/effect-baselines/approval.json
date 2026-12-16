@@ -1,0 +1,1110 @@
+{
+  "schema_version": 1,
+  "modules": {
+    "Approval": {
+      "schema_version": 1,
+      "module": "Approval",
+      "actors": [
+        {
+          "name": "Agent",
+          "line": 10,
+          "state": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "message": {
+            "name": "Job",
+            "constructors": [
+              {
+                "name": "Run",
+                "fields": [
+                  {
+                    "display": "String",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "Result",
+                "fields": [
+                  {
+                    "display": "ReplyTo<String>",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "ReplyTo",
+                      "args": [
+                        {
+                          "kind": "Con",
+                          "name": "String",
+                          "args": []
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "init": {
+            "params": [],
+            "effects": {
+              "display": "{}",
+              "effects": [],
+              "open": false
+            }
+          },
+          "handlers": [
+            {
+              "message": "Run",
+              "effects": {
+                "display": "{Exn<DeployError>, Tool<Deploy>}",
+                "effects": [
+                  {
+                    "display": "Exn<DeployError>",
+                    "head": "Exn",
+                    "args": [
+                      {
+                        "display": "DeployError",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "DeployError",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Tool<Deploy>",
+                    "head": "Tool",
+                    "args": [
+                      {
+                        "display": "Deploy",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Deploy",
+                          "args": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "open": false
+              }
+            },
+            {
+              "message": "Result",
+              "effects": {
+                "display": "{Send<String>}",
+                "effects": [
+                  {
+                    "display": "Send<String>",
+                    "head": "Send",
+                    "args": [
+                      {
+                        "display": "String",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "String",
+                          "args": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "open": false
+              }
+            }
+          ],
+          "effects": {
+            "display": "{Exn<DeployError>, Send<String>, Tool<Deploy>}",
+            "effects": [
+              {
+                "display": "Exn<DeployError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "DeployError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "DeployError",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<String>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "String",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<Deploy>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "Deploy",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Deploy",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "Approver",
+          "line": 32,
+          "state": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "message": {
+            "name": "Review",
+            "constructors": [
+              {
+                "name": "Decide",
+                "fields": [
+                  {
+                    "display": "ReplyTo<Bool>",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "ReplyTo",
+                      "args": [
+                        {
+                          "kind": "Con",
+                          "name": "Bool",
+                          "args": []
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "init": {
+            "params": [
+              {
+                "name": "allowed",
+                "type": {
+                  "display": "String",
+                  "structure": {
+                    "kind": "Con",
+                    "name": "String",
+                    "args": []
+                  }
+                }
+              }
+            ],
+            "effects": {
+              "display": "{}",
+              "effects": [],
+              "open": false
+            }
+          },
+          "handlers": [
+            {
+              "message": "Decide",
+              "effects": {
+                "display": "{Send<Bool>, Tool<Approve>, Tool<NextApproval>}",
+                "effects": [
+                  {
+                    "display": "Send<Bool>",
+                    "head": "Send",
+                    "args": [
+                      {
+                        "display": "Bool",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Bool",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Tool<Approve>",
+                    "head": "Tool",
+                    "args": [
+                      {
+                        "display": "Approve",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "Approve",
+                          "args": []
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "display": "Tool<NextApproval>",
+                    "head": "Tool",
+                    "args": [
+                      {
+                        "display": "NextApproval",
+                        "structure": {
+                          "kind": "Con",
+                          "name": "NextApproval",
+                          "args": []
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "open": false
+              }
+            }
+          ],
+          "effects": {
+            "display": "{Send<Bool>, Tool<Approve>, Tool<NextApproval>}",
+            "effects": [
+              {
+                "display": "Send<Bool>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Bool",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Bool",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<Approve>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "Approve",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Approve",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Tool<NextApproval>",
+                "head": "Tool",
+                "args": [
+                  {
+                    "display": "NextApproval",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "NextApproval",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ],
+      "supervisors": [],
+      "tools": [
+        {
+          "name": "Deploy",
+          "line": 7,
+          "params": [],
+          "input": {
+            "display": "{ service: String }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "service": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Exn<DeployError>}",
+            "effects": [
+              {
+                "display": "Exn<DeployError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "DeployError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "DeployError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "NextApproval",
+          "line": 26,
+          "params": [],
+          "input": {
+            "display": "{}",
+            "structure": {
+              "kind": "Record",
+              "fields": {}
+            }
+          },
+          "output": {
+            "display": "Option<{ payload: String, ticket: Int }>",
+            "structure": {
+              "kind": "Con",
+              "name": "Option",
+              "args": [
+                {
+                  "kind": "Record",
+                  "fields": {
+                    "payload": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    },
+                    "ticket": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        },
+        {
+          "name": "Approve",
+          "line": 27,
+          "params": [],
+          "input": {
+            "display": "{ allow: Bool, ticket: Int }",
+            "structure": {
+              "kind": "Record",
+              "fields": {
+                "allow": {
+                  "kind": "Con",
+                  "name": "Bool",
+                  "args": []
+                },
+                "ticket": {
+                  "kind": "Con",
+                  "name": "Int",
+                  "args": []
+                }
+              }
+            }
+          },
+          "output": {
+            "display": "Bool",
+            "structure": {
+              "kind": "Con",
+              "name": "Bool",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{}",
+            "effects": [],
+            "open": false
+          }
+        }
+      ],
+      "functions": [
+        {
+          "name": "answer",
+          "line": 29,
+          "params": [
+            {
+              "name": "g",
+              "type": {
+                "display": "Gate",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Gate",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "a",
+              "type": {
+                "display": "{ allow: Bool, ticket: Int }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "allow": {
+                      "kind": "Con",
+                      "name": "Bool",
+                      "args": []
+                    },
+                    "ticket": {
+                      "kind": "Con",
+                      "name": "Int",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "Bool",
+            "structure": {
+              "kind": "Con",
+              "name": "Bool",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Approval}",
+            "effects": [
+              {
+                "display": "Approval",
+                "head": "Approval",
+                "args": []
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "gated",
+          "line": 47,
+          "params": [
+            {
+              "name": "g",
+              "type": {
+                "display": "Gate",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Gate",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "next",
+              "type": {
+                "display": "{ service: String } → String ! {Exn<DeployError>}",
+                "structure": {
+                  "kind": "Fn",
+                  "params": [
+                    {
+                      "kind": "Record",
+                      "fields": {
+                        "service": {
+                          "kind": "Con",
+                          "name": "String",
+                          "args": []
+                        }
+                      }
+                    }
+                  ],
+                  "result": {
+                    "kind": "Con",
+                    "name": "String",
+                    "args": []
+                  },
+                  "effects": {
+                    "display": "{Exn<DeployError>}",
+                    "effects": [
+                      {
+                        "display": "Exn<DeployError>",
+                        "head": "Exn",
+                        "args": [
+                          {
+                            "display": "DeployError",
+                            "structure": {
+                              "kind": "Con",
+                              "name": "DeployError",
+                              "args": []
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "open": false
+                  }
+                }
+              }
+            },
+            {
+              "name": "a",
+              "type": {
+                "display": "{ service: String }",
+                "structure": {
+                  "kind": "Record",
+                  "fields": {
+                    "service": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Approval, Exn<DeployError>}",
+            "effects": [
+              {
+                "display": "Approval",
+                "head": "Approval",
+                "args": []
+              },
+              {
+                "display": "Exn<DeployError>",
+                "head": "Exn",
+                "args": [
+                  {
+                    "display": "DeployError",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "DeployError",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "run",
+          "line": 52,
+          "params": [
+            {
+              "name": "service",
+              "type": {
+                "display": "String",
+                "structure": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Await<Bool>, Await<String>, Send<Job>, Send<Review>, Spawn<Job>, Spawn<Review>}",
+            "effects": [
+              {
+                "display": "Await<Bool>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "Bool",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Bool",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Await<String>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "String",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<Job>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<Review>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Job>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Review>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "staging",
+          "line": 59,
+          "params": [
+            {
+              "name": "service",
+              "type": {
+                "display": "String",
+                "structure": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Await<Bool>, Await<String>, Install, Send<Job>, Send<Review>, Spawn<Job>, Spawn<Review>}",
+            "effects": [
+              {
+                "display": "Await<Bool>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "Bool",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Bool",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Await<String>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "String",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Install",
+                "head": "Install",
+                "args": []
+              },
+              {
+                "display": "Send<Job>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<Review>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Job>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Review>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "production",
+          "line": 68,
+          "params": [
+            {
+              "name": "g",
+              "type": {
+                "display": "Gate",
+                "structure": {
+                  "kind": "Con",
+                  "name": "Gate",
+                  "args": []
+                }
+              }
+            },
+            {
+              "name": "service",
+              "type": {
+                "display": "String",
+                "structure": {
+                  "kind": "Con",
+                  "name": "String",
+                  "args": []
+                }
+              }
+            }
+          ],
+          "result": {
+            "display": "String",
+            "structure": {
+              "kind": "Con",
+              "name": "String",
+              "args": []
+            }
+          },
+          "effects": {
+            "display": "{Await<Bool>, Await<String>, Install, Send<Job>, Send<Review>, Spawn<Job>, Spawn<Review>}",
+            "effects": [
+              {
+                "display": "Await<Bool>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "Bool",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Bool",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Await<String>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "String",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Install",
+                "head": "Install",
+                "args": []
+              },
+              {
+                "display": "Send<Job>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<Review>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Job>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Review>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        },
+        {
+          "name": "main",
+          "line": 77,
+          "params": [],
+          "result": {
+            "display": "()",
+            "structure": {
+              "kind": "Tuple",
+              "elems": []
+            }
+          },
+          "effects": {
+            "display": "{Await<Bool>, Await<String>, Gate, Install, Send<Job>, Send<Review>, Spawn<Job>, Spawn<Review>}",
+            "effects": [
+              {
+                "display": "Await<Bool>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "Bool",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Bool",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Await<String>",
+                "head": "Await",
+                "args": [
+                  {
+                    "display": "String",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "String",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Gate",
+                "head": "Gate",
+                "args": []
+              },
+              {
+                "display": "Install",
+                "head": "Install",
+                "args": []
+              },
+              {
+                "display": "Send<Job>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Send<Review>",
+                "head": "Send",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Job>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Job",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Job",
+                      "args": []
+                    }
+                  }
+                ]
+              },
+              {
+                "display": "Spawn<Review>",
+                "head": "Spawn",
+                "args": [
+                  {
+                    "display": "Review",
+                    "structure": {
+                      "kind": "Con",
+                      "name": "Review",
+                      "args": []
+                    }
+                  }
+                ]
+              }
+            ],
+            "open": false
+          }
+        }
+      ]
+    }
+  }
+}

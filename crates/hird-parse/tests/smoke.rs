@@ -1015,6 +1015,10 @@ fn handler_forms_are_contextual() {
     for (name, args, node) in [
         ("counter", "", "COUNTER_EXPR"),
         ("tally", "c, 1", "TALLY_EXPR"),
+        ("gate", "", "GATE_EXPR"),
+        ("gate_ask", "gate, payload", "GATE_ASK_EXPR"),
+        ("gate_take", "gate", "GATE_TAKE_EXPR"),
+        ("gate_answer", "gate, ticket, allow", "GATE_ANSWER_EXPR"),
         ("compare_and_set", "c, 0, 1", "COMPARE_AND_SET_EXPR"),
         ("now", "clock", "NOW_EXPR"),
         ("raise", "Busy", "RAISE_EXPR"),

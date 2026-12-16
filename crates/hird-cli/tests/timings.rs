@@ -15,12 +15,13 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 /// The demo programs, relative to this crate (the tests' working directory).
-const DEMOS: [(&str, &str); 5] = [
+const DEMOS: [(&str, &str); 6] = [
     ("agent_planner", "../../demo/agent_planner.hird"),
     ("counter_demo", "../../demo/counter_demo.hird"),
     ("heartbeat", "../../demo/heartbeat.hird"),
     ("agent_fleet", "../../demo/agent_fleet"),
     ("interception", "../../demo/interception"),
+    ("approval", "../../demo/approval"),
 ];
 
 /// Every counter the report carries, in report order.

@@ -36,7 +36,7 @@ const DRIVER: &str = include_str!(concat!(
 
 /// The hand-written Erlang runtime library, embedded so the compiled binary
 /// is self-contained.
-const RUNTIME: [(&str, &str); 12] = [
+const RUNTIME: [(&str, &str); 13] = [
     (
         "hird_actor",
         include_str!(concat!(
@@ -64,6 +64,13 @@ const RUNTIME: [(&str, &str); 12] = [
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../runtime/hird_counter_rt.erl"
+        )),
+    ),
+    (
+        "hird_gate_rt",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../runtime/hird_gate_rt.erl"
         )),
     ),
     (

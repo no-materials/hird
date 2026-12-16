@@ -12,6 +12,11 @@ schedule and is not covered by these entries.
 
 ### Added
 
+- **Approval gates.** Capture a `gate()` in tool handlers and use
+  `gate_ask`, `gate_take` and `gate_answer` to wait for a decision.
+  The [approval demo](demo/approval/) records both sides of a deployment
+  review and replays them without calling the backend.
+
 - **Wrap a tool handler in Hirð.** In `handle` and `install`,
   `wrap(inner, wrapper)` gives the wrapper a checked `next` function and
   the tool arguments. The same meter can wrap a mock or an Erlang extern.
@@ -224,8 +229,8 @@ schedule and is not covered by these entries.
 
 - **Tool handlers have restricted effects.** In `handle` and `install`,
   C0051 requires a closed row containing only the tool's declared error,
-  `Tally` and `Now`. C0070 keeps handler-only operations out of `main`,
-  actors and child start arguments. C0071 rejects `Install` in actors.
+  `Approval`, `Tally` and `Now`. C0070 keeps handler-only operations out
+  of `main`, actors and child start arguments. C0071 rejects `Install` in actors.
   A nested tool call hidden by another `handle` now fails with
   `nested_dispatch` before either call writes an audit record.
 

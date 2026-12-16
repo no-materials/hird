@@ -48,8 +48,9 @@ module.exports = grammar({
   conflicts: ($) => [
     // `use M.{a}` and `use M.N` share the `.` after a path segment.
     [$.path],
-    // Only the empty argument list turns `counter` into a built-in.
+    // Only an empty argument list makes `counter` or `gate` a built-in.
     [$._atom, $.counter_expression],
+    [$._atom, $.gate_expression],
   ],
 
   rules: {
@@ -286,6 +287,10 @@ module.exports = grammar({
         $.crash_expression,
         $.raise_expression,
         $.counter_expression,
+        $.gate_expression,
+        $.gate_ask_expression,
+        $.gate_take_expression,
+        $.gate_answer_expression,
         $.tally_expression,
         $.compare_and_set_expression,
         $.now_expression,
@@ -298,8 +303,9 @@ module.exports = grammar({
     _atom: ($) =>
       choice(
         // These words still name ordinary values outside call position.
-        alias('counter', $.identifier),
+        alias(choice('counter', 'gate'), $.identifier),
         prec(-1, alias('wrap', $.identifier)),
+        prec(-1, alias(choice('gate_ask', 'gate_take', 'gate_answer'), $.identifier)),
         prec(-1, alias(choice('raise', 'tally', 'compare_and_set', 'now'), $.identifier)),
         $.identifier,
         $.type_identifier,
@@ -426,6 +432,21 @@ module.exports = grammar({
         field('counter', $._expression), ',',
         field('old', $._expression), ',',
         field('new', $._expression), ')',
+      ),
+
+    gate_expression: ($) => prec.dynamic(1, seq('gate', '(', ')')),
+
+    gate_ask_expression: ($) =>
+      seq('gate_ask', '(', field('gate', $._expression), ',', field('payload', $._expression), ')'),
+
+    gate_take_expression: ($) => seq('gate_take', '(', field('gate', $._expression), ')'),
+
+    gate_answer_expression: ($) =>
+      seq(
+        'gate_answer', '(',
+        field('gate', $._expression), ',',
+        field('ticket', $._expression), ',',
+        field('allow', $._expression), ')',
       ),
 
     now_expression: ($) => seq('now', '(', field('clock', $._expression), ')'),

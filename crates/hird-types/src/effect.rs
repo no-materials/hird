@@ -64,13 +64,15 @@ pub(crate) fn write_row_var(f: &mut fmt::Formatter<'_>, id: u32) -> fmt::Result 
 }
 
 /// The effect heads the checker knows without an `effect` declaration, with
-/// their arities. These include the handler-only heads `Tally` and `Now`.
+/// their arities. These include the handler-only heads `Approval`, `Tally` and `Now`.
 /// A row may name them in any module. Redeclaring one is redundant.
 pub const BUILTIN_EFFECTS: &[(&str, usize)] = &[
+    ("Approval", 0),
     ("Await", 1),
     ("Clock", 0),
     ("Counter", 0),
     ("Exn", 1),
+    ("Gate", 0),
     ("Install", 0),
     ("Now", 0),
     ("Schedule", 1),

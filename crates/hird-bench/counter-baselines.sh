@@ -30,6 +30,7 @@ demos=(
   "heartbeat     demo/heartbeat.hird"
   "agent_fleet   demo/agent_fleet"
   "interception  demo/interception"
+  "approval      demo/approval"
 )
 
 # A hird-bench shape and size, at seed 0, named `<shape>-<size>`.

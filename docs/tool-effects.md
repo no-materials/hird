@@ -130,19 +130,24 @@ It may be pure or carry any combination of the following (C0051).
   the same error.
 - `Tally` for `tally(counter, delta)` and `compare_and_set(counter, old, new)`.
 - `Now` for `now(clock)`, the wall time in milliseconds since the Unix epoch.
+- `Approval` for `gate_ask`, `gate_take` and `gate_answer`. The
+  [approval demo](../demo/approval/) wraps a deployment with a wait
+  for a verdict. An approver actor takes the request and answers it
+  through two tools. Both sides replay from their own recorded calls.
 
-Create resources with `counter()` and `clock()` outside the handler and
-capture them in a lambda. A counter starts at zero. Adding zero reads it.
+Create resources with `counter()`, `clock()` and `gate()` outside the
+handler and capture them in a lambda. A counter starts at zero. Adding
+zero reads it.
 The [phrasebook](../phrasebook.md#tool-handler-effects) shows a meter.
 
 `handle` removes the handled `Tool<…>` from the body row. `install` adds
 `Install` and leaves the body's effects intact. In both cases the tool
 call still carries its declared error. Evaluating a handler expression
 counts toward the enclosing row, but running that handler contributes
-no extra effects. Only a tool handler can observe counter state or read
-time. These operations cannot reach `main`, actor callbacks or child
-start arguments (C0070). Only `main` and its helpers may install handlers
-(C0071 in actor callbacks).
+no extra effects. Only a tool handler can observe counter state, read
+time or operate a gate. These operations cannot reach `main`, actor callbacks
+or child start arguments (C0070). Only `main` and its helpers may install
+handlers (C0071 in actor callbacks).
 
 Replay skips the handler entirely. To keep the stream replayable, a
 dispatch inside a running handler fails with

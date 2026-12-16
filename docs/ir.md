@@ -117,10 +117,10 @@ Every expression node carries its resolved type.
   in `wrapper`. Plain arms omit `wrapper` from JSON. `effect_row` is the block's
   computed row. It includes the body's unhandled effects, evaluation
   of arm expressions, and the effects of non-tool handlers.
-  A tool handler's `Tally` and `Now` stay
-  local to the dispatch.
-- `IrCounter`, `IrTally`, `IrCompareAndSet` and `IrNow` carry their
-  operands and result type. Each lowers to a runtime call.
+  A tool handler's `Approval`, `Tally` and `Now` stay local to the dispatch.
+- `IrCounter`, `IrTally`, `IrCompareAndSet`, `IrNow`, `IrGate`, `IrGateAsk`,
+  `IrGateTake` and `IrGateAnswer` carry their operands and result type.
+  Each lowers to a runtime call.
 - `IrRaise { error, result_type }` throws a domain error. Its result
   type comes from the use site, as for `IrCrash`.
 - `IrSpawn { actor, args, result_type }` — a `spawn(Actor, args…)`

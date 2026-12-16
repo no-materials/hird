@@ -216,8 +216,8 @@ effect EtsRead<t>
 Parametric effects reference specific capabilities or message types.
 
 Declare only user-defined effects. The bare heads `Install`, `Supervise`,
-`Stand`, `Clock`, `Counter`, `Tally`, `Now` and the parametric heads
-`Tool`, `Send`, `Await`, `Spawn`, `Schedule`, `Exn` are built in.
+`Stand`, `Clock`, `Counter`, `Gate`, `Approval`, `Tally`, `Now` and the
+parametric heads `Tool`, `Send`, `Await`, `Spawn`, `Schedule`, `Exn` are built in.
 Redeclaring one warns (C0056).
 
 ---
@@ -411,7 +411,8 @@ threads but is never invoked by emitted code.
 
 An arm names a `Tool<…>` or a user-declared effect. Any other built-in
 head (`Clock`, `Install`, `Supervise`, `Stand`, `Spawn`, `Send`, `Await`,
-`Schedule`, `Exn`, `Counter`, `Tally`, `Now`) is an error (C0069).
+`Schedule`, `Exn`, `Counter`, `Gate`, `Approval`, `Tally`, `Now`) is an error
+(C0069).
 No handler runs for it, so the effect would still happen while the arm
 dropped it from the row. An `Exn<E>` arm would catch nothing.
 
@@ -453,12 +454,16 @@ counter() → Counter ! {Counter}
 tally(c, delta) → Int ! {Tally}
 compare_and_set(c, old, new) → Bool ! {Tally}
 now(clock) → Int ! {Now}
+gate() → Gate ! {Gate}
+gate_ask(g, payload) → Bool ! {Approval}
+gate_take(g) → { ticket: Int, payload: String } ! {Approval}
+gate_answer(g, ticket, allow) → Bool ! {Approval}
 raise(error) → a ! {Exn<E>}
 ```
 
 These names are contextual. In both `handle` and `install` a tool
-handler's row must be closed and may contain only `Tally`, `Now` and
-the tool's declared `Exn<E>` (C0051). The handler adds none of these
+handler's row must be closed and may contain only `Approval`, `Tally`, `Now`
+and the tool's declared `Exn<E>` (C0051). The handler adds none of these
 to the block's row. Calling the tool still carries its declared error.
 Evaluating the expression that supplies the handler has its usual effects.
 
@@ -485,8 +490,15 @@ fn main() → () ! {Counter} =
   returns whether it succeeded.
 - `now(clock)` reads wall-clock milliseconds since the Unix epoch.
   Acquire the clock and counter outside the handler and capture them.
-- `Tally` and `Now` cannot reach `main`, actor init or handlers, or child
-  `start_args` (C0070). Replay serves recorded results and skips handlers.
+- Create a `Gate` in `main` and capture it in tool handlers. `gate_ask`
+  submits a `String` and waits for a verdict. `gate_take` waits for the
+  oldest pending request and returns its ticket and payload.
+  `gate_answer` delivers a `Bool` verdict. Its return value reports
+  whether it answered an outstanding ticket, so a denial can succeed.
+  A duplicate or unknown ticket returns `False`.
+- `Approval`, `Tally` and `Now` cannot reach `main`, actor init or handlers,
+  or child `start_args` (C0070). Replay serves recorded results and skips
+  handlers. See the [approval demo](demo/approval/).
 - A tool handler cannot call a tool. A nested call hidden by a local
   `handle` fails at run time with `{nested_dispatch, Outer, Inner}`.
 
@@ -572,8 +584,8 @@ fn rand(rng: Random) → Float ! {RandomRead<rng>}
 fn info(log: Log, msg: String) → () ! {LogWrite<log>}
 ```
 
-`Clock` and `Counter` are built-in opaque capabilities. Neither can
-cross a tool boundary (C0032).
+`Clock`, `Counter` and `Gate` are built-in opaque capabilities. They
+cannot cross a tool boundary (C0032).
 
 ---
 
@@ -605,8 +617,8 @@ cross a tool boundary (C0032).
 - **Undeclared effect heads** (C0027): only user heads (`Audit<t>`,
   `EtsRead<t>`, …) need an `effect` declaration before a row names them.
   `Tool`, `Send`, `Await`, `Spawn`, `Schedule`, `Exn`, `Install`,
-  `Supervise`, `Stand`, `Clock`, `Counter`, `Tally` and `Now` are built in.
-  Redeclaring one warns (C0056).
+  `Supervise`, `Stand`, `Clock`, `Counter`, `Gate`, `Approval`, `Tally` and `Now`
+  are built in. Redeclaring one warns (C0056).
 - **Milliseconds are bare `Int`s**: `request(p, Get, 60000)` and
   `schedule(c, p, Tick, 1000)` take millisecond counts; there is no
   duration type or literal.
@@ -640,7 +652,7 @@ cross a tool boundary (C0032).
   predeclared, so they need no declaration.
 - **Built-in type names are taken** (C0063): no `type`, `type alias`,
   `tool`, or actor message type may be named `Int`, `Float`, `String`,
-  `List`, `Pid`, `ReplyTo`, `Clock`, or `Counter`. A list-shaped ADT needs
+  `List`, `Pid`, `ReplyTo`, `Clock`, `Counter` or `Gate`. A list-shaped ADT needs
   its own name (`type Seq<a> = Cons(a, Seq<a>) | Nil`).
 - **Handlers return `Next<State>`, not `State`**: `= st` in a handler is a
   type error — write `= Continue(st)`; stop with `= Stop`.
