@@ -92,6 +92,11 @@ schedule and is not covered by these entries.
 
 ### Fixed
 
+- **A supervisor restart can no longer hide a replay divergence.** A
+  restarted actor could consume the rest of the log and leave the run
+  exiting 0. Replay now remembers the first mismatch and exits 1 even
+  if the restarted actor catches up.
+
 - **A tool may declare at most one error type.** The checker now rejects
   distinct `Exn<…>` entries in a tool's row (C0032). The audit log has
   only one `err` shape per tool, so a tool with several error types could

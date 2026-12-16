@@ -74,7 +74,10 @@ a_divergence_does_not_advance_the_cursor_test() ->
                                   expected := #{tool := ping, args := #{n := 1}},
                                   offered := #{tool := ping, args := #{n := 9}}}},
                      offer(ping, [], #{n => 9})),
-        ?assertEqual({ok, 10}, offer(ping, [], #{n => 1}))
+        ?assertEqual({ok, 10}, offer(ping, [], #{n => 1})),
+        ?assertMatch({error, {replay_divergence, #{kind := args_mismatch,
+                                                   position := 0}}},
+                     hird_replay:finish())
     end).
 
 a_wrong_tool_is_a_tool_mismatch_test() ->
@@ -148,7 +151,9 @@ unnamed_callers_share_the_anonymous_stream_test() ->
                      hird_replay:offer(undefined, ping, [], #{n => 2})),
         ?assertEqual({ok, 10}, hird_replay:offer(undefined, ping, [], #{n => 1})),
         ?assertEqual({ok, 20}, hird_replay:offer(undefined, ping, [], #{n => 2})),
-        ?assertEqual(ok, hird_replay:finish())
+        ?assertMatch({error, {replay_divergence, #{kind := log_exhausted,
+                                                   process := <<"main">>}}},
+                     hird_replay:finish())
     end).
 
 %% A killed cursor leaves the node replaying: offers fail rather than the

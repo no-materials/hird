@@ -826,6 +826,87 @@ fn run_replay_rejects_a_tampered_log() {
     assert!(err.contains("position => 0"), "stderr: {err}");
 }
 
+/// The worker starts both calls again after a crash. Waiting on a sibling
+/// lets main finish normally if the restarted worker consumes the log.
+#[test]
+fn run_replay_fails_even_if_a_restarted_worker_catches_up() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("run_replay_restart");
+    let file = write(
+        &dir,
+        "main.hird",
+        r#"
+tool Fetch : { n: Int } -> Int
+type alias State = { done: Bool, waiting: Option<ReplyTo<Int>> }
+
+actor Collector {
+  state: State,
+  message: Msg = | Wait(ReplyTo<Int>) | Done,
+  init: fn(n: Int) = { done: False, waiting: None },
+  handle Wait(to), st ! {Send<Int>} =
+    if st.done then reply(to, 1); Stop else Continue({ done: False, waiting: Some(to) }),
+  handle Done, st ! {Send<Int>} =
+    match st.waiting {
+      Some(to) -> reply(to, 1); Stop,
+      None -> Continue({ done: True, waiting: None }),
+    },
+} ! {Send<Int>}
+
+actor Worker {
+  state: Int,
+  message: Work = | Go,
+  init: fn(n: Int) ! {Send<Work>} = send(self(), Go); n,
+  handle Go, st ! {Tool<Fetch>, Send<Msg>} =
+    let _ = fetch({ n: 1 }) in
+    let _ = fetch({ n: 2 }) in
+    send(child(WorkSup, collector), Done); Stop,
+} ! {Send<Work>, Tool<Fetch>, Send<Msg>}
+
+supervisor WorkSup {
+  strategy: one_for_one,
+  intensity: 2,
+  period: 60,
+  children: [
+    { id: collector, actor: Collector, start_args: 0, restart: transient },
+    { id: worker, actor: Worker, start_args: 0, restart: transient },
+  ]
+}
+
+fn main() -> () ! {Install, Supervise, Send<Msg>, Await<Int>} =
+  install { Tool<Fetch> -> \a -> 0 } in
+  supervise(WorkSup);
+  let _ = request(child(WorkSup, collector), Wait) in ()
+"#,
+    );
+    let out = dir.join("out").display().to_string();
+    let record = hird(&["run", &file, "-o", &out]);
+    assert!(record.status.success(), "{}", stderr(&record));
+    let log = stdout(&record);
+    assert_eq!(log.lines().count(), 2, "{log}");
+    let first = log.lines().next().unwrap();
+    // Duplicating the first call lets the restart consume both remaining
+    // records. Changing the second leaves every restart stuck there.
+    for (tampered, consumed) in [
+        (format!("{first}\n{log}"), 3),
+        (log.replace("\"n\":2", "\"n\":7"), 1),
+    ] {
+        let path = write(&dir, "tampered.jsonl", &tampered);
+        let replay = hird(&["run", &file, "-o", &out, "--replay", &path]);
+        let reports = format!("{}{}", stderr(&replay), stdout(&replay));
+        assert_eq!(replay.status.code(), Some(1), "{reports}");
+        assert_eq!(
+            stdout(&replay).matches("\"tool\":\"Fetch\"").count(),
+            consumed,
+            "{reports}"
+        );
+        assert!(reports.contains("replay_divergence"), "{reports}");
+        assert!(reports.contains("WorkSup/worker"), "{reports}");
+        assert!(reports.contains("args_mismatch"), "{reports}");
+    }
+}
+
 /// Two supervised instances of one actor whose calls finish out of start
 /// order: `main` sets the slow child working first, but the fast child's
 /// call is logged first. Both inits call the tool too, so dispatch is

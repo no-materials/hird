@@ -96,9 +96,9 @@ active() ->
 offer(Process, Tool, TypeArgs, Args) ->
     gen_server:call(?MODULE, {offer, Process, Tool, TypeArgs, Args}, infinity).
 
-%% Checks the run consumed the whole log: `ok` when no stream has a record
-%% left, `{error, {replay_incomplete, …}}` otherwise — a truncated replay
-%% is not a faithful one.
+%% Reports the first divergence, even if a restarted process consumed the
+%% remaining records. Otherwise returns `ok` for a fully consumed log or
+%% `{error, {replay_incomplete, …}}` for a truncated replay.
 -spec finish() -> ok | {error, term()}.
 finish() ->
     gen_server:call(?MODULE, finish, infinity).
@@ -135,15 +135,13 @@ handle_call({offer, Process, Tool, TypeArgs, Args}, _From,
                     {reply, Result, State#{streams := Streams#{Process := Rest},
                                            consumed := C + 1}};
                 Expected ->
-                    {reply, {diverged, divergence(Expected, Process, Position,
-                                                  Tool, Args, Size)},
-                     State}
+                    diverged(Expected, Process, Position, Tool, Args, State)
             end;
         [] ->
-            {reply, {diverged, divergence(none, Process, Size, Tool, Args,
-                                          Size)},
-             State}
+            diverged(none, Process, Size, Tool, Args, State)
     end;
+handle_call(finish, _From, #{first_divergence := First} = State) ->
+    {reply, {error, {replay_divergence, First}}, State};
 handle_call(finish, _From, #{consumed := C, size := Size} = State) ->
     Reply = case C of
         Size -> ok;
@@ -178,13 +176,12 @@ recorded({pending, Tool, Line}, Tool, TypeArgs, Table) ->
 recorded({pending, Logged, _Line}, _Tool, _TypeArgs, _Table) ->
     #{tool => Logged}.
 
-%% The divergence for an offer from `Process` that the record its stream
-%% expects at `Position` (`none` when the stream is exhausted) does not
-%% match.
-divergence(Expected, Process, Position, Tool, Args, Size) ->
+%% The caller crashes on its own mismatch. Keep the first one for finish/0
+%% because a supervisor can restart the caller on the same stream.
+diverged(Expected, Process, Position, Tool, Args, #{size := Size} = State) ->
     Base = #{process => Process, position => Position, log_size => Size,
              offered => #{tool => Tool, args => Args}},
-    case Expected of
+    Divergence = case Expected of
         none ->
             Base#{kind => log_exhausted};
         #{tool := Logged} ->
@@ -193,7 +190,9 @@ divergence(Expected, Process, Position, Tool, Args, Size) ->
                 false -> tool_mismatch
             end,
             Base#{kind => Kind, expected => maps:with([tool, args], Expected)}
-    end.
+    end,
+    First = maps:get(first_divergence, State, Divergence),
+    {reply, {diverged, Divergence}, State#{first_divergence => First}}.
 
 %% The loaded log split into per-process streams: each process's
 %% `{Position, Entry}` pairs in log order.

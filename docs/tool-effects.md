@@ -419,7 +419,9 @@ them). Two conditions fail the run: a call its process's stream does not
 match, which crashes with a `replay_divergence` naming the process, the
 log position its stream expected, the recorded call, and the offered
 one; and a log the run did not read to the end, since a truncated replay
-is not a faithful one.
+is not a faithful one. The cursor remembers the first divergence. Even
+if a supervisor restarts the actor and it consumes the rest of its
+stream, the run still fails with that divergence.
 
 The log loads before `main` runs: a line of another `schema_version`, or
 one naming a tool the program does not declare, fails the load, as does a
