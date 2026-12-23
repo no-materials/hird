@@ -1127,7 +1127,7 @@ fn schedule_and_self_lower_inside_actor() {
 
 // ── imported functions qualify to their defining module ─────────
 
-/// An unqualified imported function lowers as the qualified `Mod.member`
+/// An imported function lowers as the qualified `Mod.member`
 /// variable remote calls already lower through — in call and value position
 /// alike — while a use under a local shadow stays bare.
 #[test]
@@ -1138,7 +1138,8 @@ fn imported_function_uses_qualify_to_the_defining_module() {
         ("Lib", "module Lib\npub fn double(x: Int) -> Int = x + x"),
         (
             "App",
-            "module App\nuse Lib.{double}\n\
+            "module App\nuse Lib.{double}\nuse Lib as L\n\
+             fn aliased(x: Int) -> Int = L.double(x)\n\
              fn call(x: Int) -> Int = double(x)\n\
              fn value(x: Int) -> Int = let f = double in f(x)\n\
              fn shadowed(x: Int) -> Int = let double = \\y -> y in double(x)",
@@ -1174,6 +1175,7 @@ fn imported_function_uses_qualify_to_the_defining_module() {
         },
         other => panic!("expected an application body, got {other:?}"),
     };
+    assert_eq!(var_name(&fn_named(&module, "aliased").body), "Lib.double");
     assert_eq!(var_name(&fn_named(&module, "call").body), "Lib.double");
     let IrExpr::Let(bound) = &fn_named(&module, "value").body else {
         panic!("expected a let body");

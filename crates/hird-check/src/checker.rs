@@ -187,14 +187,14 @@ pub(crate) struct Checker {
     /// are their own namespace, referenced by nothing in v0.1 but detected for
     /// duplicates.
     supervisor_spans: BTreeMap<String, Span>,
-    /// Imported module qualifiers mapped to their exported value schemes, for
+    /// Imported qualifiers mapped to defining modules and exported schemes for
     /// `Mod.member` qualified access.
-    pub(crate) modules: BTreeMap<String, BTreeMap<String, Type>>,
+    pub(crate) modules: BTreeMap<String, (ModuleName, BTreeMap<String, Type>)>,
     /// Functions brought into scope unqualified by a selective `use`, mapped
     /// to their defining module.
     pub(crate) imported_fns: BTreeMap<String, ModuleName>,
-    /// Name uses that resolved to an unqualified imported function, keyed by
-    /// the name expression's node and valued with the defining module.
+    /// Defining modules of imported functions, keyed by the name or qualified
+    /// field expression that references them.
     pub(crate) import_origins: BTreeMap<NodeKey, ModuleName>,
     /// Names of this module's exported (`pub`) functions.
     exported_fns: Vec<String>,
@@ -437,8 +437,10 @@ impl Checker {
         interface: &ModuleInterface,
         from: &ModuleName,
     ) {
-        self.modules
-            .insert(String::from(qualifier), interface.exported_values());
+        self.modules.insert(
+            String::from(qualifier),
+            (from.clone(), interface.exported_values()),
+        );
         for (marker, scheme) in &interface.tools {
             self.imported_tools.insert(
                 format!("{qualifier}.{}", tool_fn_name(marker.as_str())),

@@ -817,8 +817,13 @@ impl Lowerer<'_> {
                 .type_at(NodeKey::of_token(qualifier.syntax()))
                 .is_none()
         {
+            let module = self
+                .checked
+                .import_origins
+                .get(&NodeKey::of_node(field.syntax()))
+                .map_or_else(|| qualifier.text(), |origin| origin.as_str());
             return IrExpr::Var(IrVar {
-                name: format!("{}.{field_name}", qualifier.text()),
+                name: format!("{module}.{field_name}"),
                 ty,
             });
         }

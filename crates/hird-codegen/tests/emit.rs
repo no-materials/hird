@@ -817,6 +817,31 @@ fn lower_program(sources: &[(&str, &str)], name: &str) -> IrModule {
     hird_ir::lower_module(file, &module, name)
 }
 
+#[test]
+fn aliased_functions_use_the_defining_module() {
+    let sources = [
+        (
+            "Worker",
+            "module Worker\npub fn double(x: Int) -> Int = x + x",
+        ),
+        (
+            "App",
+            "module App\nuse Worker as W\n\
+             pub fn direct() -> Int = W.double(21)\n\
+             pub fn value() -> (Int) -> Int = W.double",
+        ),
+    ];
+    let modules = emit_modules(&lower_program(&sources, "App"), "src/app.hird");
+    let app = &modules[0].source;
+    assert!(app.contains("hird_worker:double(21)"), "{app}");
+    assert!(app.contains("fun hird_worker:double/1"), "{app}");
+    if erlang_available() {
+        let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("erlc-alias");
+        std::fs::create_dir_all(&dir).expect("create erlc scratch dir");
+        assert_erlc_clean(&dir, &modules);
+    }
+}
+
 /// A worker module exporting a tool and an actor, and an app that calls the
 /// tool by its imported name, through a qualifier, and as a value, and
 /// spawns the imported actor.

@@ -1374,20 +1374,21 @@ impl Checker {
         };
         let span = node_span(field.syntax(), self.source_id);
         if let Expr::Name(recv) = &receiver
-            && let Some(member) = self
-                .modules
-                .get(recv.text())
-                .map(|vals| vals.get(name).cloned())
+            && let Some((module, exports)) = self.modules.get(recv.text())
         {
             // The receiver is a module qualifier: resolve against its exports
             // without ever typing the receiver as a value.
-            return match member {
+            return match exports.get(name).cloned() {
                 Some(scheme) => {
                     let instance = self.subst.instantiate(&scheme);
                     let qualified = format!("{}.{name}", recv.text());
+                    // Tools keep their source spelling for dispatch.
                     if let Some(tool) = self.imported_tools.get(&qualified).map(|t| t.name.clone())
                     {
                         self.note_tool_use(&tool, &scheme, &instance, span);
+                    } else {
+                        self.import_origins
+                            .insert(NodeKey::of_node(field.syntax()), module.clone());
                     }
                     Ok(instance)
                 }
