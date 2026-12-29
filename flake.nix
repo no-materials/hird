@@ -47,11 +47,9 @@
         nightlyRust = pkgs.rust-bin.selectLatestNightlyWith (toolchain: toolchain.default.override {});
 
         # `bd` drives the in-repo issue tracker; see `.beads/README.md`.
-        # nixpkgs is still on 1.0.3, which refuses to open the tracker
-        # database ("wisps table has unknown fields"), so bump the nixpkgs
-        # package to a release that can read it. Drop this override once
-        # nixpkgs catches up.
-        beadsVersion = "1.1.2";
+        # The locked nixpkgs ships 1.0.3. Keep this override until it
+        # provides a release that can read the tracker's Dolt schema v66.
+        beadsVersion = "1.3.4";
         beads = pkgs.beads.overrideAttrs {
           version = beadsVersion;
 
@@ -59,10 +57,10 @@
             owner = "gastownhall";
             repo = "beads";
             tag = "v${beadsVersion}";
-            hash = "sha256-5oDI2MunHrOKx1m5mC0ZaIqZ9+f1YBQotMBUj6U5H1I=";
+            hash = "sha256-nfPAhOrqmEMHHmkrLzxFHbldeUrRRyJiPYtwOVoC6ao=";
           };
 
-          vendorHash = "sha256-WWEwGpCwMPD7jaz02zN745RQQqYTQttehbcT3J9hayM=";
+          vendorHash = "sha256-nSOmq+SQ5d2rtS1XwetSN8i9rxlqlECgeofPKf0PjW0=";
 
           # The upstream suite is pinned to the packaged version's
           # expectations; `versionCheckHook` still guards the binary.
