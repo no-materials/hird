@@ -1,7 +1,6 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    flake-utils.url = "github:numtide/flake-utils";
 
     flake-parts = {
       url = "github:hercules-ci/flake-parts";
@@ -18,7 +17,11 @@
     ...
   }:
     flake-parts.lib.mkFlake {inherit inputs;} {
-      systems = inputs.flake-utils.lib.defaultSystems;
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ];
 
       perSystem = {
         self',
@@ -46,27 +49,6 @@
         # A nightly rust toolchain provided as an alternative.
         nightlyRust = pkgs.rust-bin.selectLatestNightlyWith (toolchain: toolchain.default.override {});
 
-        # `bd` drives the in-repo issue tracker; see `.beads/README.md`.
-        # The locked nixpkgs ships 1.0.3. Keep this override until it
-        # provides a release that can read the tracker's Dolt schema v66.
-        beadsVersion = "1.3.4";
-        beads = pkgs.beads.overrideAttrs {
-          version = beadsVersion;
-
-          src = pkgs.fetchFromGitHub {
-            owner = "gastownhall";
-            repo = "beads";
-            tag = "v${beadsVersion}";
-            hash = "sha256-nfPAhOrqmEMHHmkrLzxFHbldeUrRRyJiPYtwOVoC6ao=";
-          };
-
-          vendorHash = "sha256-nSOmq+SQ5d2rtS1XwetSN8i9rxlqlECgeofPKf0PjW0=";
-
-          # The upstream suite is pinned to the packaged version's
-          # expectations; `versionCheckHook` still guards the binary.
-          doCheck = false;
-        };
-
         # Rust packages - included in all shells.
         generalPkgs = with pkgs; [
           curl
@@ -82,7 +64,7 @@
           patchelf
           cargo-generate
 
-          # In-repo issue tracker (the pinned override above, not `pkgs.beads`)
+          # `bd` drives the in-repo issue tracker. See `.beads/README.md`.
           beads
 
           # New: tools for wasm C compilation
