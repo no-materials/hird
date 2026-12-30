@@ -1,0 +1,41 @@
+// Inspect one GitHub pull request. Public reads work without
+// a token. For authenticated reads give HIRD_GITHUB_TOKEN only read access
+// to Pull requests and Checks.
+//
+//   HIRD_GITHUB_REPOSITORY=owner/repo HIRD_PR_NUMBER=42 hird run demo/github --audit-file pr.jsonl
+//   hird run demo/github --replay pr.jsonl
+//
+// ReadCheckRuns records the PR and its exact head SHA alongside failed
+// checks, otherwise outstanding checks, or all checks if every one passed.
+// An empty or partial response (including over 100 checks) is an error.
+// Replay uses this evidence without credentials or network access.
+module Github
+
+extern module "github.erl"
+
+pub type GithubError = InvalidRepository | InvalidNumber | HttpStatus(Int) | Unavailable | InvalidResponse
+pub type alias Repository = { owner: String, name: String }
+pub type alias PullRequestRef = { repository: Repository, number: Int }
+pub type alias PullRequest = { repository: Repository, number: Int, url: String, sha: String }
+pub type alias CheckRun = { name: String, url: String, conclusion: String }
+pub type Checks = Failed(List<CheckRun>) | Incomplete(List<CheckRun>) | Passed(List<CheckRun>)
+
+tool ReadPullRequest : { target: Option<PullRequestRef> } → PullRequest ! {Exn<GithubError>}
+tool ReadCheckRuns : PullRequest → Checks ! {Exn<GithubError>}
+
+extern fn erl_read_pull_request(args: { target: Option<PullRequestRef> }) → PullRequest ! {Exn<GithubError>}
+  = "github":"pull_request"
+extern fn erl_read_check_runs(pr: PullRequest) → Checks ! {Exn<GithubError>}
+  = "github":"check_runs"
+
+// Pass Some({ repository: { owner: "owner", name: "repo" }, number: 42 })
+// or use None to read both values from the CLI environment.
+pub fn inspect(target: Option<PullRequestRef>) → { pr: PullRequest, checks: Checks } ! {Exn<GithubError>} =
+  handle {
+    Tool<ReadPullRequest> → erl_read_pull_request,
+    Tool<ReadCheckRuns> → erl_read_check_runs,
+  } in
+  let pr = read_pull_request({ target: target }) in
+  { pr: pr, checks: read_check_runs(pr) }
+
+fn main() → () ! {Exn<GithubError>} = let _ = inspect(None) in ()

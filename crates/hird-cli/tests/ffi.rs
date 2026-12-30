@@ -562,3 +562,219 @@ fn the_real_tool_demo_records_and_replays() {
         String::from_utf8_lossy(&replayed.stderr)
     );
 }
+
+/// Serve one scripted GitHub response to the real OTP client for each GET.
+/// Keep listening during replay so even an attempted request fails the test.
+fn github_run(
+    dir: &Path,
+    server: &std::net::TcpListener,
+    repository: Option<&str>,
+    replies: &[(u16, serde_json::Value)],
+) -> Output {
+    use std::io::{BufRead, BufReader, Write};
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hird"));
+    command
+        .current_dir(dir)
+        .env("HIRD_CACHE_DIR", dir.join("cache"))
+        .args(["run", "github.hird", "-o", "out"]);
+    if let Some(repo) = repository {
+        command
+            .env("HIRD_GITHUB_REPOSITORY", repo)
+            .env("HIRD_PR_NUMBER", "42")
+            .env("HIRD_GITHUB_TOKEN", "test-token");
+    } else {
+        command
+            .env_remove("HIRD_GITHUB_REPOSITORY")
+            .env_remove("HIRD_PR_NUMBER")
+            .env_remove("HIRD_GITHUB_TOKEN")
+            .args(["--replay", "rec.jsonl"]);
+    }
+    let mut script = replies.iter().enumerate();
+    thread::scope(|scope| {
+        let cli = scope.spawn(|| command.output().expect("run GitHub demo"));
+        while !cli.is_finished() {
+            let mut stream = match server.accept() {
+                Ok((stream, _)) => stream,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(e) => panic!("accept: {e}"),
+            };
+            let (index, (status, body)) = script.next().expect("unexpected HTTP request");
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut lines = BufReader::new(&stream).lines().map(Result::unwrap);
+            let path = if index == 0 {
+                "pulls/42".to_owned()
+            } else {
+                let sha = replies[0].1["head"]["sha"].as_str().unwrap();
+                format!("commits/{sha}/check-runs?filter=latest&per_page=100")
+            };
+            assert_eq!(
+                lines.next().unwrap(),
+                format!("GET /repos/{}/{path} HTTP/1.1", repository.unwrap()),
+                "expected a read of the selected PR or its exact head"
+            );
+            let mut headers = lines.take_while(|line| !line.is_empty());
+            assert!(
+                headers.any(|h| h.eq_ignore_ascii_case("authorization: Bearer test-token")),
+                "missing read token"
+            );
+            let body = body.to_string();
+            write!(
+                stream,
+                "HTTP/1.1 {status} Fixture\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            ).unwrap();
+        }
+        let output = cli.join().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(script.next().is_none(), "missing request: {stderr}");
+        assert!(
+            !String::from_utf8_lossy(&output.stdout).contains("test-token")
+                && !stderr.contains("test-token"),
+            "credential leaked into the audit log or diagnostics"
+        );
+        output
+    })
+}
+
+#[test]
+fn github_checks_are_bound_to_the_pr_head_and_replay_offline() {
+    use serde_json::{Value, json};
+
+    if !erlang_available() {
+        eprintln!("skipping: erlc not on PATH");
+        return;
+    }
+    let dir = scratch("ffi_github");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo/github");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    // Only the scratch copy accepts a different origin.
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    let handler = fs::read_to_string(source.join("github.erl")).unwrap();
+    assert!(handler.contains("https://api.github.com"));
+    fs::write(
+        dir.join("github.erl"),
+        handler.replace("https://api.github.com", &origin),
+    )
+    .unwrap();
+    fs::copy(source.join("github.hird"), dir.join("github.hird")).unwrap();
+
+    let sha = "0123456789abcdef0123456789abcdef01234567";
+    // The API can return the canonical case of the requested repository.
+    let repo = Some("example-org/build_kit.rs");
+    let pr_url = "https://github.com/Example-Org/Build_Kit.rs/pull/42";
+    let pr = json!({"number":42, "html_url":pr_url, "head":{"sha":sha}});
+    let linux = json!({"head_sha":sha, "name":"cargo test (ubuntu-latest)",
+        "html_url":"https://github.com/Example-Org/Build_Kit.rs/runs/10",
+        "status":"completed", "conclusion":"success"});
+    let windows = json!({"head_sha":sha, "name":"cargo test (windows-latest)",
+        "html_url":"https://github.com/Example-Org/Build_Kit.rs/runs/11",
+        "status":"completed", "conclusion":"failure"});
+
+    let run = |status, body, success| {
+        let out = github_run(&dir, &server, repo, &[(200, pr.clone()), (status, body)]);
+        assert_eq!(
+            out.status.success(),
+            success,
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let log = String::from_utf8_lossy(&out.stdout);
+        let rows: Vec<Value> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["tool"], "ReadPullRequest");
+        assert_eq!(rows[1]["tool"], "ReadCheckRuns");
+        assert_eq!(rows[0]["result"]["ok"], rows[1]["args"]);
+        assert_eq!(
+            rows[1]["args"],
+            json!({
+                "repository": {"owner":"example-org","name":"build_kit.rs"},
+                "number":42, "url":pr_url, "sha":sha
+            })
+        );
+        (out, rows[1]["result"].clone())
+    };
+    let (live, result) = run(
+        200,
+        json!({"total_count":2,"check_runs":[linux, windows]}),
+        true,
+    );
+    assert_eq!(
+        result["ok"],
+        json!({"ctor":"Failed", "args":[[{
+            "name":windows["name"], "url":windows["html_url"], "conclusion":"failure"
+        }]]})
+    );
+    fs::write(dir.join("rec.jsonl"), &live.stdout).unwrap();
+    let replay = github_run(&dir, &server, None, &[]);
+    assert!(
+        replay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    for tool in ["ReadPullRequest", "ReadCheckRuns"] {
+        assert_eq!(records(&replay, tool), records(&live, tool));
+    }
+
+    let mut pending = linux.clone();
+    pending["status"] = json!("in_progress");
+    pending["conclusion"] = Value::Null;
+    for (check, verdict) in [(&linux, "Passed"), (&pending, "Incomplete")] {
+        let (_, result) = run(200, json!({"total_count":1,"check_runs":[check]}), true);
+        assert_eq!(result["ok"]["ctor"], verdict);
+    }
+
+    let mut stale = linux.clone();
+    stale["head_sha"] = json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    let mut missing_url = linux.clone();
+    missing_url["html_url"] = Value::Null;
+    let mut wrong_repo = linux.clone();
+    wrong_repo["html_url"] = json!("https://github.com/other-owner/build_kit.rs/runs/10");
+    for body in [
+        json!({"total_count":0,"check_runs":[]}),
+        json!({"total_count":2,"check_runs":[linux]}),
+        json!({"total_count":1,"check_runs":[stale]}),
+        json!({"total_count":1,"check_runs":[missing_url]}),
+        json!({"total_count":1,"check_runs":[wrong_repo]}),
+    ] {
+        let (_, result) = run(200, body, false);
+        assert_eq!(result["err"]["ctor"], "InvalidResponse");
+    }
+    let (_, result) = run(403, json!({"message":"test-token"}), false);
+    assert_eq!(result["err"], json!({"ctor":"HttpStatus","args":[403]}));
+
+    // A missing commit or a PR in another repo must stop before the checks request.
+    for body in [
+        json!({"number":42, "html_url":pr_url}),
+        json!({"number":42, "html_url":"https://github.com/Example-Org/other/pull/42", "head":{"sha":sha}}),
+    ] {
+        let out = github_run(&dir, &server, repo, &[(200, body)]);
+        assert!(!out.status.success());
+        let row: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["result"]["err"]["ctor"], "InvalidResponse");
+    }
+
+    // Reject malformed path components before sending even the first GET.
+    for invalid in [
+        "",
+        "org/..",
+        "org/a/b",
+        "org/repo?x",
+        "https://example.com/repo",
+    ] {
+        let out = github_run(&dir, &server, Some(invalid), &[]);
+        assert!(!out.status.success());
+        let row: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["result"]["err"]["ctor"], "InvalidRepository");
+    }
+}
