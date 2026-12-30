@@ -57,7 +57,6 @@
           pkg-config
           openssl
           vulkan-loader
-          wayland
           libxkbcommon
           graphviz
           fontconfig.lib
@@ -81,7 +80,7 @@
 
           # crates/hird-bench/counter-baselines.sh reads `--timings=json`.
           jq
-        ];
+        ] ++ lib.optional stdenv.hostPlatform.isLinux wayland;
 
         nightlyPkgs = [];
 
