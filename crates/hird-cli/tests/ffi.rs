@@ -580,7 +580,7 @@ fn stage_integration_demo(dir: &Path, name: &str) {
 }
 
 #[test]
-fn one_program_can_import_both_integrations() {
+fn one_program_can_use_both_integration_results() {
     if !erlang_available() {
         eprintln!("skipping: erlc not on PATH");
         return;
@@ -592,13 +592,22 @@ fn one_program_can_import_both_integrations() {
         dir.join("main.hird"),
         r#"module Main
 use Github
-use Github.{GithubError}
+use Github.{GithubError, CheckRun, Checks, Failed, Incomplete, Passed}
 use Beads
-use Beads.{BeadsError}
+use Beads.{BeadsError, Issue}
 
-fn main() → () ! {Exn<GithubError>, Exn<BeadsError>} =
-  let _ = Github.inspect(Some({ repository: { owner: "example", name: "project" }, number: 1 })) in
-  let _ = Beads.inspect() in ()
+fn inspect() → (String, List<Issue>, List<CheckRun>) ! {Exn<GithubError>, Exn<BeadsError>} =
+  let target = { repository: { owner: "example", name: "project" }, number: 1 } in
+  let result = Github.inspect(Some(target)) in
+  let work = Beads.inspect() in
+  let runs = match result.checks {
+    Failed(failed) → failed,
+    Incomplete(pending) → pending,
+    Passed(passed) → passed,
+  } in
+  (result.pr.url, work.ready, runs)
+
+fn main() → () ! {Exn<GithubError>, Exn<BeadsError>} = let _ = inspect() in ()
 "#,
     )
     .unwrap();

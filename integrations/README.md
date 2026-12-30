@@ -35,9 +35,14 @@ both modules and call each by its qualified name.
 
 ## Run the examples
 
-Run these commands in Bash with `hird` and OTP 28 on `PATH`. The script
-assembles the sources in a temporary directory and preserves the working
-directory for Beads discovery and audit paths.
+Use `demo/run-integration.sh <name>` in place of `hird run demo/<name>`.
+Each demo directory contains only the entry point, so running or checking
+it alone leaves the integration import unresolved. The script assembles
+the sources in a temporary directory and preserves the working directory
+for Beads discovery and audit paths. For a manual check, run
+`hird check _build/beads-example` after the copy step above.
+
+Run these commands in Bash with `hird` and OTP 28 on `PATH`.
 
 ```sh
 HIRD_GITHUB_REPOSITORY=owner/repo HIRD_PR_NUMBER=42 \

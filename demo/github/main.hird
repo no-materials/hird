@@ -1,3 +1,4 @@
+// Run with demo/run-integration.sh github. See integrations/README.md for manual setup.
 module Main
 
 use Github
