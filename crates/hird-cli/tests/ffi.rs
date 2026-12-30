@@ -778,3 +778,123 @@ fn github_checks_are_bound_to_the_pr_head_and_replay_offline() {
         assert_eq!(row["result"]["err"]["ctor"], "InvalidRepository");
     }
 }
+
+#[test]
+fn beads_reads_ready_work_and_blockers_and_replays_offline() {
+    use serde_json::{Value, json};
+    use std::env;
+
+    if !erlang_available() {
+        eprintln!("skipping: erlc not on PATH");
+        return;
+    }
+    let dir = scratch("ffi_beads");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo/beads");
+
+    // A native stub works with spawn_executable on Windows as well as Unix.
+    fs::write(
+        dir.join("bd.rs"),
+        r#"
+        use std::{env, fs, io::Write};
+        fn main() {
+            let mut calls = fs::OpenOptions::new().create(true).append(true).open("calls.log").unwrap();
+            writeln!(calls, "{}", env::args().skip(1).collect::<Vec<_>>().join(" ")).unwrap();
+            print!("{}", fs::read_to_string("response").unwrap());
+            if fs::metadata("fail").is_ok() { std::process::exit(1); }
+        }
+        "#,
+    )
+    .unwrap();
+    assert!(
+        Command::new("rustc")
+            .current_dir(&dir)
+            .arg("bd.rs")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let path = env::join_paths(
+        std::iter::once(dir.clone()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_hird"))
+            .current_dir(&dir)
+            .env("HIRD_CACHE_DIR", dir.join("cache"))
+            .env("PATH", &path)
+            .arg("run")
+            .arg(&source)
+            .args(["-o", "out"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let check = |body: &str, expected: Value| {
+        fs::write(dir.join("response"), body).unwrap();
+        fs::write(dir.join("calls.log"), "").unwrap();
+        let live = run(&[]);
+        assert_eq!(
+            live.status.success(),
+            expected.get("ok").is_some(),
+            "{}",
+            String::from_utf8_lossy(&live.stderr)
+        );
+        let row: Value = serde_json::from_slice(&live.stdout).unwrap();
+        assert_eq!(row["tool"], "ReadBeadsWork");
+        assert_eq!(row["args"], json!({}));
+        assert_eq!(row["result"], expected);
+        assert!(!row.to_string().contains("private"));
+        assert_eq!(calls(&dir), "--readonly --sandbox ready --explain --json\n");
+        live
+    };
+    let replay = |live: Output| {
+        fs::write(dir.join("rec.jsonl"), &live.stdout).unwrap();
+        fs::remove_file(dir.join("response")).unwrap();
+        let offline = run(&["--replay", "rec.jsonl"]);
+        assert_eq!(offline.status.success(), live.status.success());
+        assert_eq!(
+            records(&offline, "ReadBeadsWork"),
+            records(&live, "ReadBeadsWork")
+        );
+        assert_eq!(calls(&dir), "--readonly --sandbox ready --explain --json\n");
+    };
+
+    let ready = json!([{"id":"z", "title":"Parse"}, {"id":"a", "title":"Check"}]);
+    let blockers = json!([
+        {"id":"z", "title":"Parse", "status":"open"},
+        {"id":"b", "title":"Build", "status":"in_progress"}
+    ]);
+    let mut snapshot = json!({
+        "schema_version":1,
+        "summary":{"total_ready":2, "total_blocked":1},
+        "ready":ready,
+        "blocked":[{"id":"c", "title":"Deploy", "blocked_by":blockers, "blocked_by_count":2}]
+    });
+    snapshot["ready"][0]["description"] = json!("private");
+    replay(check(
+        &snapshot.to_string(),
+        json!({"ok":{
+            "ready":ready,
+            "blocked":[{"issue":{"id":"c", "title":"Deploy"}, "blocked_by":blockers}]
+        }}),
+    ));
+
+    let empty = json!({
+        "schema_version":1, "summary":{"total_ready":0, "total_blocked":0},
+        "ready":[], "blocked":[]
+    });
+    check(&empty.to_string(), json!({"ok":{"ready":[], "blocked":[]}}));
+    let invalid = json!({"err":{"ctor":"InvalidResponse", "args":[]}});
+    check("private", invalid.clone());
+    check("{}", invalid.clone());
+    snapshot["summary"]["total_ready"] = json!(3);
+    check(&snapshot.to_string(), invalid.clone());
+    snapshot["summary"]["total_ready"] = json!(2);
+    snapshot["blocked"][0]["blocked_by"][1]["status"] = Value::Null;
+    check(&snapshot.to_string(), invalid);
+    fs::write(dir.join("fail"), "").unwrap();
+    replay(check(
+        &empty.to_string(),
+        json!({"err":{"ctor":"Unavailable", "args":[]}}),
+    ));
+}
