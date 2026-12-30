@@ -1,0 +1,38 @@
+// Inspect one pull request in no-materials/hird. Public reads work without
+// a token. For authenticated reads give HIRD_GITHUB_TOKEN only read access
+// to Pull requests and Checks.
+//
+//   HIRD_PR_NUMBER=42 hird run demo/github --audit-file pr.jsonl
+//   hird run demo/github --replay pr.jsonl
+//
+// ReadCheckRuns records the PR and its exact head SHA alongside failed
+// checks, otherwise outstanding checks, or all checks if every one passed.
+// An empty or partial response (including over 100 checks) is an error.
+// Replay uses this evidence without credentials or network access.
+module Github
+
+extern module "github.erl"
+
+pub type GithubError = InvalidNumber | HttpStatus(Int) | Unavailable | InvalidResponse
+pub type alias PullRequest = { number: Int, url: String, sha: String }
+pub type alias CheckRun = { name: String, url: String, conclusion: String }
+pub type Checks = Failed(List<CheckRun>) | Incomplete(List<CheckRun>) | Passed(List<CheckRun>)
+
+tool ReadPullRequest : { number: Option<Int> } → PullRequest ! {Exn<GithubError>}
+tool ReadCheckRuns : PullRequest → Checks ! {Exn<GithubError>}
+
+extern fn erl_read_pull_request(args: { number: Option<Int> }) → PullRequest ! {Exn<GithubError>}
+  = "github":"pull_request"
+extern fn erl_read_check_runs(pr: PullRequest) → Checks ! {Exn<GithubError>}
+  = "github":"check_runs"
+
+// Some(n) selects a PR directly. None uses HIRD_PR_NUMBER for the CLI.
+pub fn inspect(number: Option<Int>) → { pr: PullRequest, checks: Checks } ! {Exn<GithubError>} =
+  handle {
+    Tool<ReadPullRequest> → erl_read_pull_request,
+    Tool<ReadCheckRuns> → erl_read_check_runs,
+  } in
+  let pr = read_pull_request({ number: number }) in
+  { pr: pr, checks: read_check_runs(pr) }
+
+fn main() → () ! {Exn<GithubError>} = let _ = inspect(None) in ()
