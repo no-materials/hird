@@ -267,7 +267,9 @@ development loop, and the v0.1 limitations.
 - `tree-sitter-hird/` — the tree-sitter grammar and editor queries.
 - `runtime/` — the hand-written Erlang runtime support library (tool
   dispatch, audit sink, handler registry).
-- `demo/` — the v0.1 demo programs.
+- [`integrations/`](integrations/) — reusable GitHub and Beads modules
+  with typed tools and Erlang handlers.
+- `demo/` — runnable examples, including the integration entry points.
 - `conformance/` — golden files for the audit-log wire format.
 - `docs/` — normative specifications (grammar, error model, tool
   effects wire format, effect graph), the audit stream's guarantees, and

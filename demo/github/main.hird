@@ -1,0 +1,6 @@
+module Main
+
+use Github
+use Github.{GithubError}
+
+fn main() → () ! {Exn<GithubError>} = let _ = Github.inspect(None) in ()

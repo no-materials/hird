@@ -102,6 +102,7 @@
           root = ./.;
           fileset = pkgs.lib.fileset.unions [
             (pkgs.lib.fileset.fileFilter (file: file.hasExt "hird") ./demo)
+            (pkgs.lib.fileset.fileFilter (file: file.hasExt "hird") ./integrations)
             (pkgs.lib.fileset.fileFilter (file: file.hasExt "hird") ./crates)
           ];
         };
