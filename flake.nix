@@ -70,8 +70,8 @@
           clangWasm
           bintoolsWasm
 
-          # BEAM toolchain: erlc/erl/escript/dialyzer for Erlang codegen tests
-          erlang
+          # Match the OTP major version used by the BEAM tests in CI.
+          beam28Packages.erlang
 
           # Tree-sitter grammar work: `tree-sitter generate` needs node to
           # evaluate grammar.js.
