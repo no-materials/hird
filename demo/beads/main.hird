@@ -1,0 +1,7 @@
+// Run with demo/run-integration.sh beads. See integrations/README.md for manual setup.
+module Main
+
+use Beads
+use Beads.{BeadsError}
+
+fn main() → () ! {Exn<BeadsError>} = let _ = Beads.inspect() in ()

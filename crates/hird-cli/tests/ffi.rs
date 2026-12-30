@@ -563,6 +563,62 @@ fn the_real_tool_demo_records_and_replays() {
     );
 }
 
+/// Copy the source pair a consumer imports into its module directory.
+fn copy_integration(dir: &Path, name: &str) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = root.join("integrations").join(name);
+    for ext in ["hird", "erl"] {
+        let file = format!("{name}.{ext}");
+        fs::copy(source.join(&file), dir.join(&file)).unwrap();
+    }
+}
+
+fn stage_integration_demo(dir: &Path, name: &str) {
+    copy_integration(dir, name);
+    let demos = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo");
+    fs::copy(demos.join(name).join("main.hird"), dir.join("main.hird")).unwrap();
+}
+
+#[test]
+fn one_program_can_use_both_integration_results() {
+    if !erlang_available() {
+        eprintln!("skipping: erlc not on PATH");
+        return;
+    }
+    let dir = scratch("ffi_integrations");
+    copy_integration(&dir, "github");
+    copy_integration(&dir, "beads");
+    fs::write(
+        dir.join("main.hird"),
+        r#"module Main
+use Github
+use Github.{GithubError, CheckRun, Checks, Failed, Incomplete, Passed}
+use Beads
+use Beads.{BeadsError, Issue}
+
+fn inspect() → (String, List<Issue>, List<CheckRun>) ! {Exn<GithubError>, Exn<BeadsError>} =
+  let target = { repository: { owner: "example", name: "project" }, number: 1 } in
+  let result = Github.inspect(Some(target)) in
+  let work = Beads.inspect() in
+  let runs = match result.checks {
+    Failed(failed) → failed,
+    Incomplete(pending) → pending,
+    Passed(passed) → passed,
+  } in
+  (result.pr.url, work.ready, runs)
+
+fn main() → () ! {Exn<GithubError>, Exn<BeadsError>} = let _ = inspect() in ()
+"#,
+    )
+    .unwrap();
+    let build = hird(&dir, &["build", ".", "-o", "out"]);
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+}
+
 /// Serve one scripted GitHub response to the real OTP client for each GET.
 /// Keep listening during replay so even an attempted request fails the test.
 fn github_run(
@@ -577,7 +633,7 @@ fn github_run(
     command
         .current_dir(dir)
         .env("HIRD_CACHE_DIR", dir.join("cache"))
-        .args(["run", "github.hird", "-o", "out"]);
+        .args(["run", ".", "-o", "out"]);
     if let Some(repo) = repository {
         command
             .env("HIRD_GITHUB_REPOSITORY", repo)
@@ -652,19 +708,18 @@ fn github_checks_are_bound_to_the_pr_head_and_replay_offline() {
         return;
     }
     let dir = scratch("ffi_github");
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo/github");
+    stage_integration_demo(&dir, "github");
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     server.set_nonblocking(true).unwrap();
     // Only the scratch copy accepts a different origin.
     let origin = format!("http://{}", server.local_addr().unwrap());
-    let handler = fs::read_to_string(source.join("github.erl")).unwrap();
+    let handler = fs::read_to_string(dir.join("github.erl")).unwrap();
     assert!(handler.contains("https://api.github.com"));
     fs::write(
         dir.join("github.erl"),
         handler.replace("https://api.github.com", &origin),
     )
     .unwrap();
-    fs::copy(source.join("github.hird"), dir.join("github.hird")).unwrap();
 
     let sha = "0123456789abcdef0123456789abcdef01234567";
     // The API can return the canonical case of the requested repository.
@@ -789,7 +844,7 @@ fn beads_reads_ready_work_and_blockers_and_replays_offline() {
         return;
     }
     let dir = scratch("ffi_beads");
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../demo/beads");
+    stage_integration_demo(&dir, "beads");
 
     // A native stub works with spawn_executable on Windows as well as Unix.
     fs::write(
@@ -822,9 +877,7 @@ fn beads_reads_ready_work_and_blockers_and_replays_offline() {
             .current_dir(&dir)
             .env("HIRD_CACHE_DIR", dir.join("cache"))
             .env("PATH", &path)
-            .arg("run")
-            .arg(&source)
-            .args(["-o", "out"])
+            .args(["run", ".", "-o", "out"])
             .args(args)
             .output()
             .unwrap()

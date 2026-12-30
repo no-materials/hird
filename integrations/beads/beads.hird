@@ -1,8 +1,4 @@
 // Read all ready work and unresolved blockers in the current Beads workspace.
-// The audit includes issue IDs, titles and blocker statuses. Replay needs no bd.
-//
-//   hird run demo/beads --audit-file work.jsonl
-//   hird run demo/beads --replay work.jsonl
 module Beads
 
 extern module "beads.erl"
@@ -21,5 +17,3 @@ extern fn erl_read_beads_work(args: {}) → Work ! {Exn<BeadsError>}
 // Beads decides eligibility and supplies the active blockers for each blocked issue.
 pub fn inspect() → Work ! {Exn<BeadsError>} =
   handle { Tool<ReadBeadsWork> → erl_read_beads_work } in read_beads_work({})
-
-fn main() → () ! {Exn<BeadsError>} = let _ = inspect() in ()
