@@ -1,0 +1,30 @@
+module Openai
+
+extern module "openai.erl"
+
+pub type alias GenerationRequest<t> = {
+  model: String, prompt: String, max_output_tokens: Int, schema: Schema<t>
+}
+
+// Cached reads and writes are part of input. Reasoning is part of output.
+pub type alias OpenaiUsage = {
+  input_tokens: Int, cached_tokens: Int, cache_write_tokens: Option<Int>,
+  output_tokens: Int, reasoning_tokens: Int, total_tokens: Int
+}
+
+pub type GenerationError =
+  | InvalidRequest | MissingApiKey | Timeout | TransportError | HttpError(Int)
+  | ProviderError | Refused | IncompleteResponse | MalformedResponse | InvalidUsage
+
+// Failures are recoverable. None means consumption is unknown.
+pub type Generation<t> =
+  | Generated(t, OpenaiUsage)
+  | GenerationFailed(GenerationError, Option<OpenaiUsage>)
+
+pub tool Generate<t> : GenerationRequest<t> → Generation<t>
+
+extern fn erl_generate(args: GenerationRequest<t>) → Generation<t> = "openai":"generate"
+
+// The caller fixes the result type at each generate call.
+pub fn run(action: a → b ! {Tool<Generate>}, input: a) → b =
+  handle { Tool<Generate> → erl_generate } in action(input)

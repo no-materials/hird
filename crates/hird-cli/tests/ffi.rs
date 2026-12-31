@@ -1091,3 +1091,261 @@ fn main() → () =
     assert!(String::from_utf8_lossy(&out.stderr).contains("schema_mismatch"));
     assert!(calls(&dir).is_empty());
 }
+
+/// Check the request sent by OTP and return the input that selects the fixture.
+fn openai_request(stream: &std::net::TcpStream) -> String {
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Read};
+
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut headers = (&mut reader).lines().map(Result::unwrap);
+    assert_eq!(
+        headers.next().unwrap(),
+        "POST /v1/responses HTTP/1.1",
+        "expected a Responses API call"
+    );
+    let headers: Vec<_> = headers
+        .take_while(|line| !line.is_empty())
+        .map(|line| line.to_ascii_lowercase())
+        .collect();
+    assert!(
+        headers
+            .iter()
+            .any(|h| h == "authorization: bearer fixture-key"),
+        "missing test credential"
+    );
+    let len = headers
+        .iter()
+        .find_map(|h| h.strip_prefix("content-length: "))
+        .unwrap();
+    let mut body = vec![0; len.parse().unwrap()];
+    reader.read_exact(&mut body).unwrap();
+    let request: Value = serde_json::from_slice(&body).unwrap();
+    let input = request["input"].as_str().unwrap();
+    let schema = if input == "names" {
+        json!({
+            "type":"object", "additionalProperties":false, "required":["value"],
+            "properties":{"value":{"type":"array", "items":{"type":"string"}}}
+        })
+    } else {
+        json!({
+            "type":"object", "additionalProperties":false, "required":["items","title"],
+            "properties":{
+                "title":{"type":"string"},
+                "items":{"type":"array", "items":{
+                    "type":"object", "additionalProperties":false, "required":["id","valid"],
+                    "properties":{"id":{"type":"integer"}, "valid":{"type":"boolean"}}
+                }}
+            }
+        })
+    };
+    assert_eq!(
+        request,
+        json!({
+            "model":"fixture", "input":input, "store":false, "max_output_tokens":256,
+            "text":{"format":{"name":"result", "type":"json_schema", "strict":true, "schema":schema}}
+        }),
+        "expected the caller's model, limit and closed schema"
+    );
+    input.to_owned()
+}
+
+/// A Responses API envelope for each call in the consumer.
+fn openai_reply(prompt: &str) -> serde_json::Value {
+    use serde_json::{Value, json};
+
+    let usage = json!({
+        "input_tokens": 15, "input_tokens_details": {"cached_tokens": 4, "cache_write_tokens": 3},
+        "output_tokens": 10, "output_tokens_details": {"reasoning_tokens": 6}, "total_tokens": 25
+    });
+    let completed = |part: Value| {
+        json!({
+            "status": "completed", "usage": usage,
+            "output": [
+                {"type":"reasoning"},
+                {"type":"message","phase":"commentary","content":[]},
+                {"type":"message","role":"assistant","status":"completed","content":[part]}
+            ]
+        })
+    };
+    let text = |s: &str| completed(json!({"type":"output_text", "text":s}));
+    let mut valid = text(r#"{"title":"Test","items":[{"id":7,"valid":true}]}"#);
+    match prompt {
+        "items" => valid,
+        "names" => {
+            let mut answer = text(r#"{"value":["Ada"]}"#);
+            answer["usage"]["input_tokens_details"] = json!({"cached_tokens": 4});
+            answer
+        }
+        "wrong type" => text(r#"{"title":"Test","items":[{"id":"7","valid":true}]}"#),
+        "extra field" => text(r#"{"title":"Test","items":[],"secret":"sensitive"}"#),
+        "duplicate" => text(r#"{"title":"Test","items":[],"items":[]}"#),
+        "invalid json" => text("sensitive"),
+        "missing usage" => {
+            valid.as_object_mut().unwrap().remove("usage");
+            valid
+        }
+        "inconsistent usage" => {
+            valid["usage"]["input_tokens_details"]["cached_tokens"] = json!(16);
+            valid
+        }
+        "refusal" => completed(json!({"type":"refusal","refusal":"sensitive"})),
+        "incomplete" => json!({"status":"incomplete","usage":usage}),
+        "unavailable" => json!({"error":{"message":"sensitive"}}),
+        _ => panic!("unexpected prompt {prompt}"),
+    }
+}
+
+/// Only the staged handler points at loopback. Run a real consumer against the
+/// OTP HTTP client and replay the complete sequence without credentials.
+#[test]
+fn openai_checks_structured_answers_and_preserves_usage_on_failure() {
+    use serde_json::{Value, json};
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("ffi_openai");
+    copy_integration(&dir, "openai");
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let handler = fs::read_to_string(dir.join("openai.erl")).unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    assert!(handler.contains("https://api.openai.com/v1/responses"));
+    fs::write(
+        dir.join("openai.erl"),
+        handler
+            .replace("https://api.openai.com", &origin)
+            .replace("TIMEOUT, 60000", "TIMEOUT, 1500"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.hird"),
+        r#"module Main
+use Openai
+use Openai.{Generate, Generation, Generated, GenerationFailed, GenerationError,
+            MalformedResponse, InvalidUsage, Refused, IncompleteResponse, HttpError, Timeout}
+
+type alias Item = { id: Int, valid: Bool }
+type alias Batch = { title: String, items: List<Item> }
+
+fn batch(p: String) → Generation<Batch> ! {Tool<Generate>} =
+  Openai.generate({ model: "fixture", prompt: p, max_output_tokens: 256, schema: schema(Batch) })
+
+fn names(p: String) → Generation<List<String>> ! {Tool<Generate>} =
+  Openai.generate({ model: "fixture", prompt: p, max_output_tokens: 256, schema: schema(List<String>) })
+
+fn expect(p: String, reason: GenerationError, metered: Bool) → () =
+  match Openai.run(batch, p) {
+    GenerationFailed(e, Some(u)) →
+      if e == reason && metered && u.total_tokens == 25 then () else crash!("bad meter"),
+    GenerationFailed(e, None) →
+      if e == reason && metered == False then () else crash!("bad failure"),
+    Generated(_, _) → crash!("unexpected success"),
+  }
+
+fn main() → () =
+  let first = Openai.run(batch, "items") in
+  let second = Openai.run(names, "names") in
+  match (first, second) {
+    (Generated(b, u), Generated(ns, details)) →
+      if b.items == [{ id: 7, valid: True }] && ns == ["Ada"]
+         && u.total_tokens == 25 && details.cache_write_tokens == None
+      then () else crash!("bad answer"),
+    _ → crash!("missing answer"),
+  };
+  expect("wrong type", MalformedResponse, True);
+  expect("extra field", MalformedResponse, True);
+  expect("duplicate", MalformedResponse, True);
+  expect("invalid json", MalformedResponse, True);
+  expect("missing usage", InvalidUsage, False);
+  expect("inconsistent usage", InvalidUsage, False);
+  expect("refusal", Refused, True);
+  expect("incomplete", IncompleteResponse, True);
+  expect("unavailable", HttpError(503), False);
+  expect("timeout", Timeout, False)
+"#,
+    )
+    .unwrap();
+
+    let run = |replay: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hird"));
+        command
+            .current_dir(&dir)
+            .env("HIRD_CACHE_DIR", dir.join("cache"))
+            .args(["run", ".", "-o", "out"]);
+        if replay {
+            command
+                .env_remove("OPENAI_API_KEY")
+                .args(["--replay", "live.jsonl"]);
+        } else {
+            command.env("OPENAI_API_KEY", "fixture-key");
+        }
+        command.output().unwrap()
+    };
+    let live = thread::scope(|scope| {
+        let cli = scope.spawn(|| run(false));
+        let mut requests = std::collections::BTreeSet::new();
+        let mut stalled = None;
+        while !cli.is_finished() {
+            let mut stream = match server.accept() {
+                Ok((s, _)) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Err(e) => panic!("accept: {e}"),
+            };
+            let prompt = openai_request(&stream);
+            assert!(
+                requests.insert(prompt.clone()),
+                "unexpected retry of {prompt}"
+            );
+            if prompt == "timeout" {
+                // Hold the connection until the actual client timeout fires.
+                assert!(stalled.is_none());
+                stalled = Some(stream);
+                continue;
+            }
+            let status = if prompt == "unavailable" { 503 } else { 200 };
+            let body = openai_reply(&prompt).to_string();
+            write!(
+                stream,
+                "HTTP/1.1 {status} Fixture\r\nConnection: close\r\nRetry-After: 0\r\n\
+                 Content-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+        let output = cli.join().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(requests.len(), records(&output, "Generate").len());
+        output
+    });
+    let log = String::from_utf8_lossy(&live.stdout);
+    for secret in ["fixture-key", "sensitive"] {
+        assert!(!log.contains(secret) && !String::from_utf8_lossy(&live.stderr).contains(secret));
+    }
+    let first: Value = serde_json::from_str(log.lines().next().unwrap()).unwrap();
+    assert_eq!(
+        first["result"]["ok"]["args"][1],
+        json!({
+            "input_tokens":15,"cached_tokens":4,"cache_write_tokens":{"ctor":"Some","args":[3]},
+            "output_tokens":10,"reasoning_tokens":6,"total_tokens":25
+        })
+    );
+    fs::write(dir.join("live.jsonl"), &live.stdout).unwrap();
+    let replay = run(true);
+    assert!(replay.status.success(), "{replay:?}");
+    assert_eq!(records(&live, "Generate"), records(&replay, "Generate"));
+    assert_eq!(
+        server.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

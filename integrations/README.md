@@ -1,8 +1,8 @@
 # Hirð integrations
 
 Each integration pairs a reusable Hirð module with its Erlang handler.
-Its public `inspect` function binds the read-only tools locally. Keep
-`main()` and decisions about how to use the results in the caller, under
+GitHub and Beads bind their tools in `inspect`. OpenAI binds its generic
+tool in `run`. Keep `main()` and application decisions in the caller, under
 `demo/` for examples or `apps/` for application workflows.
 
 ## Use an integration
@@ -32,6 +32,57 @@ hird build _build/beads-example
 See the [GitHub](../demo/github/main.hird) and [Beads](../demo/beads/main.hird)
 entry points for the imports and declared errors. Applications can import
 both modules and call each by its qualified name.
+
+## Structured output from OpenAI
+
+Copy [openai.hird](openai/openai.hird) and [openai.erl](openai/openai.erl)
+beside the caller. A live call requires `OPENAI_API_KEY`, API billing and a
+model that supports [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+on the Responses API. Live requests can incur charges.
+
+```hird
+module Labels
+use Openai
+use Openai.{Generate, Generation}
+
+type alias Label = { category: String, keywords: List<String> }
+
+fn label(input: { model: String, prompt: String }) → Generation<Label> ! {Tool<Generate>} =
+  Openai.generate({
+    model: input.model, prompt: input.prompt,
+    max_output_tokens: 512, schema: schema(Label)
+  })
+
+pub fn classify(model: String, prompt: String) → Generation<Label> =
+  Openai.run(label, { model: model, prompt: prompt })
+```
+
+The caller fixes the result type at `generate`. `Openai.run` binds the
+handler locally. The adapter sends a strict schema and checks the answer
+again, including nested fields and signed 64-bit integers. For a list or
+primitive result it adds and removes a single `value` field because the API
+requires an object at the root.
+
+Import `Generated` and `GenerationFailed` to match the result.
+
+- `Generated(value, usage)` carries provider-reported input, output and total
+  tokens. Cached reads and writes are included in input, reasoning in output.
+  A missing cache-write count is `None`. Currency conversion and
+  quota tracking belong to the caller.
+- `GenerationFailed(reason, usage)` lets the caller keep existing evidence.
+  Malformed output, refusal and incomplete responses retain valid usage as
+  `Some(usage)`. Missing or inconsistent usage prevents success. `None`
+  gives no consumption figure. A timeout can still incur charges.
+
+Set `max_output_tokens` to at least 16. It includes reasoning. The handler
+uses a 60-second timeout, disables redirects and automatic retries, and
+requests `store: false`. Each caller retry is another invocation.
+
+Audit records include the model, prompt, output limit, schema, typed result
+and usage. Protect them as sensitive data. The handler keeps the key,
+headers and raw error bodies out of the record. Offline replay uses the
+recorded result without a key or network access. Its usage describes the
+original call, so exclude replay runs from spending totals.
 
 ## Run the examples
 
