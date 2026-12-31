@@ -392,6 +392,12 @@ impl Lowerer<'_> {
             Expr::Stand(stand) => IrExpr::Stand(IrStand {
                 result_type: self.node_type(stand.syntax()),
             }),
+            Expr::Schema(e) => {
+                let Type::TyCon(_, mut args) = self.node_type(e.syntax()) else {
+                    unreachable!("checked schema expression")
+                };
+                IrExpr::Schema { ty: args.remove(0) }
+            }
             Expr::Counter(e) => IrExpr::Counter(IrCounter {
                 result_type: self.node_type(e.syntax()),
             }),

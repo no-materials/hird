@@ -286,6 +286,7 @@ module.exports = grammar({
         $.reply_expression,
         $.crash_expression,
         $.raise_expression,
+        $.schema_expression,
         $.counter_expression,
         $.gate_expression,
         $.gate_ask_expression,
@@ -306,7 +307,7 @@ module.exports = grammar({
         alias(choice('counter', 'gate'), $.identifier),
         prec(-1, alias('wrap', $.identifier)),
         prec(-1, alias(choice('gate_ask', 'gate_take', 'gate_answer'), $.identifier)),
-        prec(-1, alias(choice('raise', 'tally', 'compare_and_set', 'now'), $.identifier)),
+        prec(-1, alias(choice('schema', 'raise', 'tally', 'compare_and_set', 'now'), $.identifier)),
         $.identifier,
         $.type_identifier,
         $.integer,
@@ -420,6 +421,8 @@ module.exports = grammar({
       seq('reply', '(', field('target', $._expression), ',', field('value', $._expression), ')'),
 
     raise_expression: ($) => seq('raise', '(', field('error', $._expression), ')'),
+
+    schema_expression: ($) => seq('schema', '(', field('type', $._type), ')'),
 
     counter_expression: ($) => prec.dynamic(1, seq('counter', '(', ')')),
 

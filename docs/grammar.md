@@ -181,6 +181,7 @@ expr         ::= let_expr
                | supervise_expr
                | stand_expr
                | clock_expr
+               | schema_expr
                | counter_expr
                | tally_expr
                | compare_and_set_expr
@@ -220,6 +221,8 @@ supervise_expr ::= 'supervise' '(' IDENT ')'
 stand_expr   ::= 'stand' '(' ')'
 
 clock_expr   ::= 'clock' '(' ')'
+
+schema_expr  ::= 'schema' '(' type_expr ')'
 
 counter_expr ::= 'counter' '(' ')'
 
@@ -263,7 +266,9 @@ in milliseconds). `stand`, `clock`, and `self` take none. `clock` is
 contextual: it is the form only as `clock()`, and an ordinary identifier
 elsewhere (so `clock: Clock` is a legal parameter). `counter()` follows
 the same rule. `raise`, `tally`, `compare_and_set` and `now` are
-contextual when followed by `(`.
+contextual when followed by `(`. So is `schema`, which takes one type
+expression. In `{ schema: schema(List<Int>) }` the first occurrence is
+a field label.
 
 `crash!` (and its alias `panic!`) is the divergent primitive: it takes a
 single `String` message, never returns, and propagates as a process exit to

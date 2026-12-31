@@ -988,6 +988,19 @@ ast_node! {
 }
 
 ast_node! {
+    /// A compiler-derived schema, `schema(T)`.
+    SchemaExpr => SCHEMA_EXPR
+}
+
+impl SchemaExpr {
+    /// The described type.
+    #[must_use]
+    pub fn ty(&self) -> Option<TypeExpr> {
+        first_type(&self.0)
+    }
+}
+
+ast_node! {
     /// Creates a zeroed counter.
     CounterExpr => COUNTER_EXPR
 }
@@ -1499,6 +1512,8 @@ pub enum Expr {
     Supervise(SuperviseExpr),
     /// `stand()`
     Stand(StandExpr),
+    /// `schema(T)`
+    Schema(SchemaExpr),
     /// `counter()`
     Counter(CounterExpr),
     /// `tally(counter, delta)`
@@ -1567,6 +1582,7 @@ impl Expr {
             SyntaxKind::SPAWN_EXPR => Self::Spawn(SpawnExpr(node)),
             SyntaxKind::SUPERVISE_EXPR => Self::Supervise(SuperviseExpr(node)),
             SyntaxKind::STAND_EXPR => Self::Stand(StandExpr(node)),
+            SyntaxKind::SCHEMA_EXPR => Self::Schema(SchemaExpr(node)),
             SyntaxKind::COUNTER_EXPR => Self::Counter(CounterExpr(node)),
             SyntaxKind::TALLY_EXPR => Self::Tally(TallyExpr(node)),
             SyntaxKind::COMPARE_AND_SET_EXPR => Self::CompareAndSet(CompareAndSetExpr(node)),
@@ -1631,6 +1647,7 @@ impl Expr {
             Self::Spawn(n) => Some(n.syntax()),
             Self::Supervise(n) => Some(n.syntax()),
             Self::Stand(n) => Some(n.syntax()),
+            Self::Schema(n) => Some(n.syntax()),
             Self::Counter(n) => Some(n.syntax()),
             Self::Tally(n) => Some(n.syntax()),
             Self::CompareAndSet(n) => Some(n.syntax()),

@@ -1,0 +1,1 @@
+{"schema_version":1,"tool":"Inspect","args":{"schema":{"ctor":"Record","args":[[["count",{"ctor":"Int","args":[]}],["items",{"ctor":"List","args":[{"ctor":"Record","args":[[["name",{"ctor":"String","args":[]}],["valid",{"ctor":"Bool","args":[]}]]]}]}]]]}},"result":{"ok":null},"timestamp":"1970-01-01T00:00:00.000Z","caller":"Main.inspect@main"}

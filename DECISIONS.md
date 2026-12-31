@@ -723,13 +723,20 @@ only modules handed to the checker.
    ordinary unification, and a result that does not conform raises
    `Exn ParseError`. Raw-text, opaque-response, and distribution-typed (`Dist<t>`)
    alternatives are rejected for v0.1 — the first two discard the typing story,
-   the third is deferred as materially more complex. This is the generic-tool case
-   of clause 1; it needs no machinery beyond it.
+   the third is deferred as materially more complex.
+
+   **Amendment — structural schema arguments.** Ordinary unification ties the
+   types together. An extern also needs the shape at runtime, and replay needs
+   that evidence even when a call fails. The compiler therefore owns the
+   constructor-free built-in `Schema<t>` and the pure expression `schema(T)`.
+   It derives a structural constant for concrete records, lists, strings,
+   integers and predeclared booleans. Tools accept it only in explicitly
+   declared top-level argument fields. Provider protocols stay in adapters.
 
 4. **The tool-declaration mechanism ships now; the specific standard tools live in
    test fixtures until stdlib resolution is unlocked.** The general machinery
    (clauses 1–3) is part of the compiler. The concrete standard tools and their
-   supporting types (`Prompt`, `Schema<t>`, `Path`, `Url`, `Headers`,
+   supporting types (`Prompt`, `Path`, `Url`, `Headers`,
    `HttpResponse`, `Timestamp`, `CallerId`, `TicketId`, `RepoState`, and the
    `Tool`/`Exn` effects) are declared in `.hird` fixtures fed to the checker by the
    test suite, which asserts they parse and type-check. They are *not* hard-coded

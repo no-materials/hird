@@ -1594,7 +1594,7 @@ fn expr_refs(expr: &IrExpr, out: &mut BTreeSet<String>) {
             out.insert(e.supervisor.clone());
         }
         IrExpr::Stand(_) | IrExpr::Clock(_) | IrExpr::SelfRef(_) => {}
-        IrExpr::Counter(_) | IrExpr::Gate(_) => {}
+        IrExpr::Schema { .. } | IrExpr::Counter(_) | IrExpr::Gate(_) => {}
         IrExpr::Tally(e) => {
             expr_refs(&e.counter, out);
             expr_refs(&e.delta, out);

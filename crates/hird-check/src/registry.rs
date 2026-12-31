@@ -10,14 +10,14 @@ use hird_types::{BUILTIN_EFFECTS, Name, Type};
 
 use crate::ModuleName;
 
-/// The arity of built-in type `name` — `Int`, `Float`, `String`, `List`, the
+/// The arity of built-in type `name` — `Int`, `Float`, `String`, `List`, `Schema`, the
 /// actor references `Pid` and `ReplyTo`, and the capabilities `Clock`,
 /// `Counter` and `Gate` — or `None` for any other name. None is an ADT, so no
 /// declaration may take one's name (C0063).
 pub(crate) fn builtin_type_arity(name: &str) -> Option<usize> {
     match name {
         "Int" | "Float" | "String" | "Clock" | "Counter" | "Gate" => Some(0),
-        "List" | "Pid" | "ReplyTo" => Some(1),
+        "Schema" | "List" | "Pid" | "ReplyTo" => Some(1),
         _ => None,
     }
 }
@@ -47,9 +47,46 @@ pub(crate) struct CtorInfo {
     pub(crate) opaque: bool,
 }
 
+/// A signature may mention a type whose constructors the caller cannot see.
+/// The checker identifies nominal types by bare name, so preserve ambiguity
+/// across imports without making private constructors visible.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SchemaFacts {
+    /// Whether a declaration collides with the predeclared Bool.
+    bool_shadowed: bool,
+    /// Nominal types that enclose a schema through constructor fields.
+    containers: BTreeSet<Name>,
+}
+
+impl SchemaFacts {
+    /// Carry restrictions through re-exports and qualified references.
+    pub(crate) fn import(&mut self, other: &Self) {
+        self.bool_shadowed |= other.bool_shadowed;
+        self.containers.extend(other.containers.iter().cloned());
+    }
+
+    /// Whether a type name alone implies a schema, regardless of type arguments.
+    pub(crate) fn contains(&self, name: &Name) -> bool {
+        name.as_str() == "Schema" || self.containers.contains(name)
+    }
+
+    /// Inspect a constructor field using the containers discovered so far.
+    fn in_field(&self, ty: &Type) -> bool {
+        match ty {
+            Type::TyCon(name, args) => self.contains(name) || args.iter().any(|a| self.in_field(a)),
+            Type::TyTuple(items) => items.iter().any(|a| self.in_field(a)),
+            Type::TyRecord(fields) => fields.values().any(|a| self.in_field(a)),
+            // Functions are already forbidden at the boundary.
+            Type::TyVar(_) | Type::TyFn(..) | Type::TyForall(..) => false,
+        }
+    }
+}
+
 /// Declared types and constructors, plus built-in type arities.
 #[derive(Debug)]
 pub(crate) struct Registry {
+    /// Schema restrictions for this module and its dependencies.
+    pub(crate) schemas: SchemaFacts,
     /// Declared (and seeded) ADTs by type name.
     adts: BTreeMap<Name, AdtInfo>,
     /// Declared (and seeded) constructors by constructor name.
@@ -66,6 +103,7 @@ impl Registry {
     /// needs no special-casing.
     pub(crate) fn new() -> Self {
         let mut registry = Self {
+            schemas: SchemaFacts::default(),
             adts: BTreeMap::new(),
             ctors: BTreeMap::new(),
             effects: BTreeMap::new(),
@@ -101,10 +139,48 @@ impl Registry {
         registry
     }
 
+    /// Close over constructor fields in any declaration order, including cycles.
+    pub(crate) fn collect_schema_containers(&mut self) {
+        loop {
+            let mut changed = false;
+            for ctor in self.ctors.values() {
+                if !self.schemas.contains(&ctor.owner)
+                    && ctor_fields(&ctor.scheme)
+                        .iter()
+                        .any(|t| self.schemas.in_field(t))
+                {
+                    changed |= self.schemas.containers.insert(ctor.owner.clone());
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// Schema leaves have an unambiguous representation in every backend.
+    /// Parameters in a tool signature are checked again at instantiation.
+    pub(crate) fn supports_schema(&self, ty: &Type) -> bool {
+        match ty {
+            Type::TyVar(_) => true,
+            Type::TyRecord(fields) => fields.values().all(|field| self.supports_schema(field)),
+            Type::TyCon(name, args) => match (name.as_str(), args.as_slice()) {
+                ("Int" | "String", []) => true,
+                ("Bool", []) => !self.schemas.bool_shadowed,
+                ("List", [item]) => self.supports_schema(item),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
     /// Registers a type declaration's header. Later declarations sharing a
     /// name replace earlier ones; duplicate detection is a module-system
     /// concern.
     pub(crate) fn declare_adt(&mut self, name: Name, arity: usize, constructors: Vec<Name>) {
+        if name.as_str() == "Bool" && self.adts.contains_key(&name) {
+            self.schemas.bool_shadowed = true;
+        }
         self.adts.insert(
             name,
             AdtInfo {

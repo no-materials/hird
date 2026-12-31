@@ -403,3 +403,24 @@ fn g() = gate_answer(gate, gate_take(gate).ticket, allow)
           (identifier))
         (identifier))
       (identifier))))
+
+==================
+Schema field and type argument
+==================
+
+fn f() = { schema: schema(List<String>) }
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameter_list)
+    (record
+      (record_field
+        (identifier)
+        (schema_expression
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (type_identifier))))))))

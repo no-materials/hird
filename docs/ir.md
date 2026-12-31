@@ -118,6 +118,8 @@ Every expression node carries its resolved type.
   computed row. It includes the body's unhandled effects, evaluation
   of arm expressions, and the effects of non-tool handlers.
   A tool handler's `Approval`, `Tally` and `Now` stay local to the dispatch.
+- `IrExpr::Schema { ty }` stores the concrete, alias-expanded type described
+  by `schema(T)`. Its result type is `Schema<T>` and it emits a constant.
 - `IrCounter`, `IrTally`, `IrCompareAndSet`, `IrNow`, `IrGate`, `IrGateAsk`,
   `IrGateTake` and `IrGateAnswer` carry their operands and result type.
   Each lowers to a runtime call.

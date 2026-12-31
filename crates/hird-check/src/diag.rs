@@ -213,6 +213,8 @@ pub enum CheckCode {
     C0070,
     /// An actor's init or handler performs `Install`.
     C0071,
+    /// The described type has no structural schema.
+    C0072,
 }
 
 /// A secondary source location attached to a diagnostic.

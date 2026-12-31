@@ -380,3 +380,19 @@ proptest! {
         prop_assert_eq!(encode_value(&decoded).expect("finite values encode"), encoded);
     }
 }
+
+#[test]
+fn golden_schema_is_checked_against_the_concrete_signature() {
+    let checked = check(
+        "tool Inspect : { schema: Schema<{ items: List<{ valid: Bool, name: String }>, count: Int }> } → ()",
+    );
+    assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
+    let sig = sig(&checked, "inspect");
+    let adts = AdtTable::new();
+    let line = include_str!("../../../conformance/v1/schema.json").trim_end();
+    let record = decode_record(line, &sig, &adts).unwrap();
+    assert_eq!(encode_record(&record).unwrap(), line);
+    for changed in [line.replace("count", "other"), line.replace("Bool", "Int")] {
+        assert!(decode_record(&changed, &sig, &adts).is_err());
+    }
+}

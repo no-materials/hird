@@ -621,7 +621,6 @@ fn install_block_json_snapshot() {
 fn tool_decl_lowers_to_tool_node() {
     let module = lower(
         "type Prompt = Prompt(String)\n\
-         type Schema<t> = Schema(String)\n\
          type ParseError = ParseError(String)\n\
          tool LLMCall<t> : { prompt: Prompt, schema: Schema<t> } -> t ! {Exn<ParseError>}",
         "Tools",

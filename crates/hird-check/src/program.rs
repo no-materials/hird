@@ -39,6 +39,8 @@ use crate::{CheckStats, CheckedFile, ModuleName, node_span, token_span};
 /// a transparent type.
 #[derive(Debug)]
 pub(crate) struct ModuleInterface {
+    /// Restrictions that survive selective and qualified imports.
+    pub(crate) schemas: crate::registry::SchemaFacts,
     /// Exported function name → generalised scheme.
     pub(crate) functions: BTreeMap<String, Type>,
     /// Exported type name → its export record.
@@ -317,6 +319,7 @@ fn seed_use(
         .as_ref()
         .expect("dependency checked before dependant");
 
+    checker.registry.schemas.import(&interface.schemas);
     if u.selected.is_empty() {
         checker.seed_module_qualifier(u.qualifier(), interface, &u.target);
         return;

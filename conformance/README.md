@@ -20,4 +20,5 @@ wire-format stability policy in `docs/audit-evidence.md`.
 - `v1/read_repo_ok.json` — a successful invocation, with `meta`.
 - `v1/create_ticket_ok.json` — an ADT result, no `meta`.
 - `v1/http_get_err.json` — a failed invocation (`err`-tagged result).
+- `v1/schema.json` — a structural schema argument with nested records and a list.
 - `v1/planner_log.jsonl` — the three records as one JSON-lines log.

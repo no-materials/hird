@@ -354,3 +354,21 @@ check_result_walks_nested_shapes_test() ->
                  Check({adt, option, [int]}, some)),
     ?assertError({unencodable, {list, int}, [1 | bad]},
                  Check({list, int}, [1 | bad])).
+
+schema_argument_test() ->
+    Shape = {record, [{count, int}, {items, {list, {record, [{name, string}, {valid, bool}]}}}]},
+    Sig = #{name => <<"Inspect">>, params => 1,
+            args => {record, [{schema, {schema, {param, 0}}}]},
+            result => unit, error => dynamic},
+    Table = #{tools => #{inspect => Sig}, types => #{}},
+    Args = #{schema => Shape},
+    Record = #{tool => inspect, type_args => [Shape], args => Args,
+               result => {ok, ok}, timestamp => 0, caller => <<"Main.inspect@main">>},
+    Line = hird_types:encode_invocation(Record, Table),
+    ?assertEqual(golden("schema.json"), <<Line/binary, $\n>>),
+    ?assertMatch(#{args := Args}, hird_types:decode_invocation(Line, [Shape], Table)),
+    Changed = binary:replace(Line, <<"valid">>, <<"other">>),
+    ?assertError({decode_error, schema_mismatch}, hird_types:decode_invocation(Changed, [Shape], Table)),
+    ?assertError({unencodable, _, _}, hird_types:encode_invocation(Record#{type_args => [int]}, Table)),
+    ?assertError({schema_mismatch, inspect, schema},
+                 hird_types:check_schemas(inspect, [int], Args, Table)).

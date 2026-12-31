@@ -69,6 +69,8 @@ struct SignatureRows {
 struct ToolUse {
     /// The tool's marker name.
     tool: Name,
+    /// Only explicitly declared schema fields may carry a descriptor.
+    schema_fields: BTreeSet<Label>,
     /// The use's instantiated function type (resolved when checked).
     ty: Type,
     /// The name at the use site.
@@ -387,6 +389,7 @@ impl Checker {
         for decl in &actor_decls {
             let _ = self.register_actor(decl);
         }
+        self.registry.collect_schema_containers();
         // Supervisor interfaces (name and child-id/actor pairs) are skimmed
         // before function checking so any body may `supervise` a declared
         // tree and look up its children; the declarations' full checking
@@ -1027,7 +1030,7 @@ impl Checker {
             ));
         }
         for (side, ty) in wire_sides(&input_ty, &output_ty, &row) {
-            if let Some(violation) = wire_violation(&self.registry, ty, &mut BTreeSet::new()) {
+            if let Some(violation) = wire_boundary(&self.registry, side, ty, None) {
                 let span = name_token_span(decl.syntax(), self.source_id);
                 return Err(self.error(
                     CheckCode::C0032,
@@ -1087,8 +1090,20 @@ impl Checker {
         instance: &Type,
         span: Span,
     ) {
-        if matches!(scheme, Type::TyForall(tvars, _, _) if !tvars.is_empty()) {
+        if let Type::TyForall(tvars, _, body) = scheme
+            && !tvars.is_empty()
+            && let Type::TyFn(args, _, _) = body.as_ref()
+        {
+            let mut schema_fields = BTreeSet::new();
+            if let [Type::TyRecord(fields)] = args.as_slice() {
+                for (label, ty) in fields {
+                    if schema_inner(ty).is_some() {
+                        schema_fields.insert(label.clone());
+                    }
+                }
+            }
             self.tool_uses.push(ToolUse {
+                schema_fields,
                 tool: tool.clone(),
                 ty: instance.clone(),
                 span,
@@ -1114,7 +1129,9 @@ impl Checker {
             let tool = &tool_use.tool;
             let problem = wire_sides(args, &ret, &row).find_map(|(side, ty)| {
                 let at = format!("this use of tool `{tool}` instantiates its {side} at `{ty}`");
-                if let Some(violation) = wire_violation(&self.registry, ty, &mut BTreeSet::new()) {
+                if let Some(violation) =
+                    wire_boundary(&self.registry, side, ty, Some(&tool_use.schema_fields))
+                {
                     Some((
                         CheckCode::C0032,
                         format!(
@@ -1671,6 +1688,7 @@ impl Checker {
             .collect();
         let interface = ModuleInterface {
             functions,
+            schemas: self.registry.schemas.clone(),
             types: exported,
             aliases,
             tools: exported_tools,
@@ -1767,6 +1785,8 @@ pub(crate) fn tool_fn_name(name: &str) -> String {
 
 /// A type that cannot cross the tool wire boundary.
 enum WireViolation {
+    /// Schemas cross the boundary only in explicit argument fields.
+    Schema(Type),
     /// A function type: not serialisable.
     Function(Type),
     /// An opaque capability type: minting one from a log would forge it.
@@ -1779,6 +1799,9 @@ impl WireViolation {
     /// The reason clause of the C0032 message.
     fn detail(&self) -> String {
         match self {
+            Self::Schema(ty) => {
+                format!("`{ty}` requires a supported schema in a declared top-level argument field")
+            }
             Self::Function(ty) => format!("function type `{ty}` cannot be serialised"),
             Self::Capability(name) => format!("`{name}` is an opaque capability"),
             Self::Process(ty) => format!("`{ty}` is a process reference"),
@@ -1845,8 +1868,40 @@ fn seed_unary_sum(
     }
 }
 
-/// The first wire-representability violation in `ty`, if any.
-///
+/// The type described by an explicit schema field, after alias expansion.
+fn schema_inner(ty: &Type) -> Option<&Type> {
+    match ty {
+        Type::TyCon(name, args) if name.as_str() == "Schema" => args.first(),
+        _ => None,
+    }
+}
+
+/// Check the declared input positions again after generic substitution.
+/// An ordinary field of type t must not silently become a schema field.
+fn wire_boundary(
+    registry: &Registry,
+    side: &str,
+    ty: &Type,
+    declared: Option<&BTreeSet<Label>>,
+) -> Option<WireViolation> {
+    let mut visited = BTreeSet::new();
+    if side == "args"
+        && let Type::TyRecord(fields) = ty
+    {
+        return fields.iter().find_map(|(label, field)| {
+            if let Some(inner) = schema_inner(field)
+                && declared.is_none_or(|labels| labels.contains(label))
+                // Let the concrete-use check diagnose a rigid parameter.
+                && (registry.supports_schema(inner) || (declared.is_some() && !is_ground(inner)))
+            {
+                return None;
+            }
+            wire_violation(registry, field, &mut visited)
+        });
+    }
+    wire_violation(registry, ty, &mut visited)
+}
+
 /// Walks the type structurally and through the constructor fields of every
 /// declared ADT it applies, so a nested declaration cannot smuggle a
 /// function or capability past the check. `visited` breaks recursive types
@@ -1869,6 +1924,9 @@ fn wire_violation(
             .find_map(|f| wire_violation(registry, f, visited)),
         Type::TyForall(_, _, body) => wire_violation(registry, body, visited),
         Type::TyCon(name, args) => {
+            if registry.schemas.contains(name) {
+                return Some(WireViolation::Schema(ty.clone()));
+            }
             if registry.adt_is_opaque(name.as_str()) {
                 return Some(WireViolation::Capability(name.clone()));
             }
