@@ -1268,6 +1268,14 @@ impl<'src, 'tok> Parser<'src, 'tok> {
                     "clock" if self.nth(2) == SyntaxKind::R_PAREN => {
                         self.parse_nullary_form(SyntaxKind::CLOCK_EXPR);
                     }
+                    "schema" => {
+                        self.start_node(SyntaxKind::SCHEMA_EXPR);
+                        self.bump_as(SyntaxKind::BUILTIN_KW);
+                        self.expect(SyntaxKind::L_PAREN);
+                        self.parse_type_expr();
+                        self.expect(SyntaxKind::R_PAREN);
+                        self.finish_node();
+                    }
                     "counter" if self.nth(2) == SyntaxKind::R_PAREN => {
                         self.parse_nullary_form(SyntaxKind::COUNTER_EXPR);
                     }

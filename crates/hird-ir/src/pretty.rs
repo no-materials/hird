@@ -122,6 +122,7 @@ fn expr_prec(expr: &IrExpr) -> u8 {
         IrExpr::Spawn(_)
         | IrExpr::Supervise(_)
         | IrExpr::Stand(_)
+        | IrExpr::Schema { .. }
         | IrExpr::Counter(_)
         | IrExpr::Tally(_)
         | IrExpr::CompareAndSet(_)
@@ -482,7 +483,11 @@ fn collect_expr_effects(expr: &IrExpr, out: &mut BTreeMap<String, usize>) {
         // The keyword forms' own heads (`Supervise`, `Spawn<Msg>`, `Send<Msg>`, …)
         // are built in and need no declaration; only their operands can name
         // effects worth declaring.
-        IrExpr::Supervise(_) | IrExpr::Stand(_) | IrExpr::Clock(_) | IrExpr::SelfRef(_) => {}
+        IrExpr::Schema { .. }
+        | IrExpr::Supervise(_)
+        | IrExpr::Stand(_)
+        | IrExpr::Clock(_)
+        | IrExpr::SelfRef(_) => {}
         IrExpr::Counter(e) => {
             collect_type_effects(&e.result_type, out);
         }
@@ -979,6 +984,11 @@ impl Printer {
                 self.push(")");
             }
             IrExpr::Stand(_) => self.push("stand()"),
+            IrExpr::Schema { ty } => {
+                self.push("schema(");
+                self.push_display(ty);
+                self.push(")");
+            }
             IrExpr::Counter(_) => self.push("counter()"),
             IrExpr::Tally(e) => {
                 self.push("tally(");

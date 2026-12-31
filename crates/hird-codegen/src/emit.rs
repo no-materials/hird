@@ -627,6 +627,7 @@ impl<'a> Emitter<'a> {
                 ("Float", []) => String::from("float"),
                 ("String", []) => String::from("string"),
                 ("Bool", []) => String::from("bool"),
+                ("Schema", [inner]) => format!("{{schema, {}}}", self.wire_shape(inner, params)),
                 ("List", [elem]) => format!("{{list, {}}}", self.wire_shape(elem, params)),
                 (n, []) if params.iter().any(|p| p == n) => {
                     let index = params.iter().position(|p| p == n).unwrap_or(0);
@@ -961,6 +962,7 @@ impl<'a> Emitter<'a> {
                 indent,
                 ctx,
             ),
+            IrExpr::Schema { ty } => self.wire_shape(ty, &[]),
             IrExpr::Counter(_) => String::from("hird_counter_rt:new()"),
             IrExpr::Tally(e) => {
                 let counter = self.expr(&e.counter, env, cx, indent, Ctx::Expr);
@@ -1286,11 +1288,68 @@ impl<'a> Emitter<'a> {
         )
     }
 
+    /// The defining module owns the signature, including parameter order.
+    /// Reference its constant table directly so the check also works without
+    /// the audit sink, in actors and for imported tools.
+    fn schema_guard(&self, effect: &Effect) -> Option<String> {
+        let [Type::TyCon(marker, _)] = effect.args() else {
+            return None;
+        };
+        if effect.head().as_str() != "Tool" {
+            return None;
+        }
+        let (module, input) =
+            if let Some(t) = self.tool_defs.iter().find(|t| t.name == marker.as_str()) {
+                (&self.module.name, &t.input)
+            } else {
+                let t = self
+                    .module
+                    .imported_tools
+                    .iter()
+                    .find(|t| t.tool == marker.as_str())?;
+                let Type::TyFn(args, _, _) = unquantified(&t.ty) else {
+                    return None;
+                };
+                (&t.module, args.first()?)
+            };
+        let Type::TyRecord(fields) = input else {
+            return None;
+        };
+        fields
+            .values()
+            .any(|ty| matches!(ty, Type::TyCon(n, _) if n.as_str() == "Schema"))
+            .then(|| format!("{}:hird_tools@()", erlang_module_name(module)))
+    }
+
     /// Bind both operands once. The dispatcher supplies the call's map
     /// and type arguments, even when a different process installed the arm.
     fn handler_entry(&self, arm: &IrHandleArm, env: &Env, cx: &mut FnCx, indent: usize) -> String {
+        let table = self.schema_guard(&arm.effect);
+        let guard = |args: &str, types: &str| match &table {
+            Some(table) => format!(
+                "hird_types:check_schemas({}, {types}, {args}, {table}), ",
+                type_atom(&arm.effect.args()[0])
+            ),
+            None => String::new(),
+        };
         let Some(wrapper) = &arm.wrapper else {
-            return self.plain_entry(&arm.handler, env, cx, indent);
+            let plain = self.plain_entry(&arm.handler, env, cx, indent);
+            if table.is_none() {
+                return plain;
+            }
+            let inner = cx.fresh_internal("Inner");
+            let args = cx.fresh_internal("Args");
+            let map = cx.fresh_internal("Handlers");
+            let types = cx.fresh_internal("Types");
+            let check = guard(&args, &types);
+            return sequence(
+                &[
+                    format!("{inner} = {plain},"),
+                    format!("fun({args}, {map}, {types}) -> {check}{inner}({args}, {map}) end"),
+                ],
+                indent,
+                Ctx::Expr,
+            );
         };
         let Some(Type::TyFn(params, _, row)) = self.effective_fn_type(wrapper, env) else {
             unreachable!("checked wrapper is a function")
@@ -1304,14 +1363,18 @@ impl<'a> Emitter<'a> {
         let call = format!("{inner}({arg}, {map})");
         let foreign = matches!(&arm.handler, IrExpr::Var(v)
             if !env.scope.contains_key(&v.name) && self.externs.contains(v.name.as_str()));
-        let (types_head, result) = if foreign {
-            let tool = type_atom(&arm.effect.args()[0]);
-            (
-                types.clone(),
-                format!("hird_tool_dispatch:checked_result({tool}, {types}, {call})"),
-            )
+        let types_head = if foreign || table.is_some() {
+            types.as_str()
         } else {
-            (String::from("_"), call)
+            "_"
+        };
+        let check = guard(&args, &types);
+        let check_next = guard(&arg, &types);
+        let result = if foreign {
+            let tool = type_atom(&arm.effect.args()[0]);
+            format!("hird_tool_dispatch:checked_result({tool}, {types}, {call})")
+        } else {
+            call
         };
         // A row-polymorphic wrapper expects a map-taking next even for
         // a pure mock. The normalised inner already takes the call's map.
@@ -1334,7 +1397,7 @@ impl<'a> Emitter<'a> {
                 format!("{wrap} = {wrapper_value},"),
                 format!(
                     "fun({args}, {map}, {types_head}) ->\n\
-                     {pad}{next} = fun({arg}{extra}) -> {result} end,\n\
+                     {pad}{check}{next} = fun({arg}{extra}) -> {check_next}{result} end,\n\
                      {pad}{wrap}({next}, {args}{trailing})\n{}end",
                     ind(indent + 1),
                     pad = ind(indent + 2),
@@ -2047,6 +2110,7 @@ fn expr_type(expr: &IrExpr) -> Type {
         IrExpr::Spawn(s) => s.result_type.clone(),
         IrExpr::Supervise(s) => s.result_type.clone(),
         IrExpr::Stand(s) => s.result_type.clone(),
+        IrExpr::Schema { ty } => Type::con("Schema", Vec::from([ty.clone()])),
         IrExpr::Counter(e) => e.result_type.clone(),
         IrExpr::Tally(e) => e.result_type.clone(),
         IrExpr::CompareAndSet(e) => e.result_type.clone(),

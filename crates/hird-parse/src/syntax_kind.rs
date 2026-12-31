@@ -267,6 +267,8 @@ pub enum SyntaxKind {
     SUPERVISE_EXPR,
     /// Stand expression (`stand()`).
     STAND_EXPR,
+    /// Structural schema derived from a type expression.
+    SCHEMA_EXPR,
     /// Creates a zeroed counter.
     COUNTER_EXPR,
     /// Adds a delta and returns the new count.

@@ -373,6 +373,12 @@ pub enum IrExpr {
     Supervise(IrSupervise),
     /// `stand()`
     Stand(IrStand),
+    /// `schema(T)`, a constant describing the fully expanded type.
+    Schema {
+        /// The concrete type described by the schema.
+        #[serde(serialize_with = "serialize_type")]
+        ty: Type,
+    },
     /// `counter()`
     Counter(IrCounter),
     /// `tally(counter, delta)`

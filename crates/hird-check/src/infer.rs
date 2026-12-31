@@ -175,6 +175,18 @@ impl Checker {
             Expr::Spawn(spawn) => self.infer_spawn(spawn),
             Expr::Supervise(supervise) => self.infer_supervise(supervise),
             Expr::Stand(stand) => self.infer_stand(stand),
+            Expr::Schema(e) => {
+                let source = e.ty().ok_or(Aborted)?;
+                let ty = self.elaborate_closed(&source, &mut Scope::new())?;
+                if !self.registry.supports_schema(&ty) {
+                    return Err(self.error(
+                        CheckCode::C0072,
+                        type_expr_span(&source, self.source_id),
+                        format!("cannot derive a schema for `{ty}`; use records, lists, String, Int or Bool"),
+                    ));
+                }
+                Ok(Type::con("Schema", Vec::from([ty])))
+            }
             Expr::Counter(e) => {
                 self.add_effects(
                     &EffectRow::closed([Effect::named("Counter")]),

@@ -108,6 +108,37 @@ A use at a signature's type variable, inside a let-generalised lambda, or
 at a type nothing constrains (`echo({ v: [] })`) is C0062; annotate it
 concretely. A use at a function, capability, or process type is C0032.
 
+### Structural schemas
+
+```hird
+type alias Ticket = { priority: Int, category: String }
+fn describe() → Schema<Ticket> = schema(Ticket)
+```
+
+The compiler expands aliases and sorts record labels. Supported types are
+closed records and lists built recursively from `String`, `Int` and the
+predeclared `Bool`. A shadowed or ambiguous `Bool` is rejected. The checker
+tracks nominal types by name, so an imported module that redeclares `Bool`
+also makes that name ambiguous for schema derivation.
+
+`Schema<t>` has no public constructor or pattern. A generic function may
+forward a schema. At a tool boundary, only a direct argument field declared
+with `Schema<…>` can carry one. The checker enforces this again after
+substitution. A field declared as `value: t` cannot become a schema field.
+Schemas inside containers, results and errors are rejected (C0032).
+
+The Erlang value of `schema(Ticket)` is
+`{record, [{category, string}, {priority, int}]}`. The other descriptors
+are `string`, `int`, `bool` and `{list, Element}`. Field atoms come from the
+compiler. The extern receives the descriptor in the ordinary argument map
+and owns any translation to a remote protocol and validation of the reply.
+
+Generated bindings check descriptors against the call's instantiated
+signature before the live handler runs and again on each wrapped `next`.
+A mismatch crashes before the inner call, even with auditing disabled.
+This checks the supplied descriptor. It cannot guarantee that a specialized
+handler works for every instantiation or that trusted Erlang uses it.
+
 ## Handlers and tool effects
 
 Tool effects are handled like any other effect, DI-style: a `handle` block
@@ -325,6 +356,15 @@ validates shape, labels, constructor names, and arities.
 - Float canonical form is the shortest decimal string that round-trips,
   written in plain (non-exponent) notation; integral floats print without
   a fractional part (`1`, not `1.0`).
+
+A schema argument uses the existing constructor encoding. The leaf tags
+`String`, `Int` and `Bool` have no arguments. `List` takes one descriptor.
+`Record` takes one list of `[label, descriptor]` pairs in sorted label order.
+For example, `schema(List<Int>)` encodes as
+`{"ctor":"List","args":[{"ctor":"Int","args":[]}]}`. The decoder checks
+every tag, label and child against the concrete signature. Changing a field
+type changes the replay argument even if the recorded outcome was a timeout.
+Alias names and declaration order have no effect.
 
 ### Upgrade path
 
@@ -544,7 +584,7 @@ Guidance:
 
 - **Let the schema fix the type.** The `Schema<t>` argument ties the
   result type to the call site through ordinary unification:
-  `llm_call({ prompt: p, schema: ticket_schema })` has type `Ticket`.
+  `llm_call({ prompt: p, schema: schema(Ticket) })` has type `Ticket`.
   Each call must fix `t` concretely, since the call is recorded at it: a
   helper generic in `t` that calls `llm_call` is rejected (C0062). Do
   not declare LLM tools returning raw `String` and parse downstream — that
@@ -601,8 +641,8 @@ in sight.
 - The audit log has no tamper-proofing (content addressing, chaining,
   signatures); the `schema_version` field reserves the upgrade path.
 - A generic tool is recorded at the types each use fixes, so no function
-  generic in the tool's parameters can call it (C0062); there is no
-  passing of shapes through generic code.
+  generic in the tool's parameters can call it (C0062). Passing a
+  `Schema<t>` through a helper still requires a concrete type at dispatch.
 - Types are identified across modules by name, as the checker identifies
   them: two modules declaring different ADTs of one name share one entry
   in the runtime's merged signature tables.

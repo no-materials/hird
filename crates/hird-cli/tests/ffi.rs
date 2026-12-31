@@ -951,3 +951,143 @@ fn beads_reads_ready_work_and_blockers_and_replays_offline() {
         json!({"err":{"ctor":"Unavailable", "args":[]}}),
     ));
 }
+
+/// The consumer fixes each result type. Only the provider binds the extern.
+#[test]
+fn schemas_survive_generic_dispatch_and_offline_replay() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("ffi_schema");
+    fs::write(
+        dir.join("service.hird"),
+        r#"module Service
+extern module "service.erl"
+pub type Outcome<t> = Completed(t) | Timeout
+pub tool Generate<t> : { prompt: String, schema: Schema<t> } → Outcome<t>
+extern fn erl_generate(a: { prompt: String, schema: Schema<t> }) → Outcome<t> = "service":"generate"
+pub fn run(action: a → b ! {Tool<Generate>}, input: a) → b =
+  handle { Tool<Generate> → erl_generate } in action(input)
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("service.erl"),
+        r#"-module(service).
+-export([generate/1]).
+generate(#{prompt := Prompt, schema := S}) ->
+    ok = file:write_file("calls.log", [Prompt, <<"\n">>], [append]),
+    case S of
+        {record, [{count, int}]} -> {completed, #{count => 7}};
+        {record, [{names, {list, string}}, {valid, bool}]} ->
+            {completed, #{names => [Prompt], valid => true}};
+        {record, [{pending, int}]} -> timeout
+    end.
+"#,
+    )
+    .unwrap();
+    let main = r#"module Main
+use Service
+use Service.{Generate, Outcome, Completed, Timeout}
+type alias Count = { count: Int }
+type alias Names = { valid: Bool, names: List<String> }
+type alias Pending = { pending: Int }
+
+fn count(p: String) → Outcome<Count> ! {Tool<Generate>} =
+  Service.generate({ prompt: p, schema: schema(Count) })
+fn names(p: String) → Outcome<Names> ! {Tool<Generate>} =
+  Service.generate({ prompt: p, schema: schema(Names) })
+fn pending(p: String) → Outcome<Pending> ! {Tool<Generate>} =
+  Service.generate({ prompt: p, schema: schema(Pending) })
+
+fn main() → () =
+  let one = Service.run(count, "first") in
+  let two = Service.run(names, "second") in
+  let three = Service.run(pending, "third") in
+  match (one, two, three) {
+    (Completed(c), Completed(n), Timeout) →
+      if c.count == 7 && n.names == ["second"] && n.valid then () else crash!("bad fields"),
+    _ → crash!("bad outcome"),
+  }
+"#;
+    fs::write(dir.join("main.hird"), main).unwrap();
+    let live = hird(&dir, &["run", ".", "-o", "out"]);
+    assert!(
+        live.status.success(),
+        "{}",
+        String::from_utf8_lossy(&live.stderr)
+    );
+    let log = records(&live, "Generate");
+    assert_eq!(log.len(), 3);
+    assert!(log[2].contains(r#""pending",{"ctor":"Int""#));
+    fs::write(dir.join("live.jsonl"), live.stdout).unwrap();
+    let replay = || hird(&dir, &["run", ".", "-o", "out", "--replay", "live.jsonl"]);
+    let same = replay();
+    assert!(
+        same.status.success(),
+        "{}",
+        String::from_utf8_lossy(&same.stderr)
+    );
+    assert_eq!(records(&same, "Generate"), log);
+    // A foreign caller can supply a forged descriptor. Exercise the generated
+    // binding directly in a fresh VM with no audit sink to catch it later.
+    let forged = Command::new("erl")
+        .current_dir(&dir)
+        .args(["-noshell", "-pa", "out", "-eval"])
+        .arg(
+            r#"
+            Bad = fun(_, H) ->
+                hird_tool_dispatch:call(generate, [int], <<"Other.run">>, H,
+                                        #{schema => string, prompt => <<"forged">>})
+            end,
+            try hird_service:run(Bad, ok) of
+                _ -> halt(1)
+            catch error:{schema_mismatch, generate, schema} -> halt(0) end."#,
+        )
+        .output()
+        .unwrap();
+    assert!(forged.status.success(), "{forged:?}");
+
+    // The timeout contains no payload to reveal the changed contract.
+    fs::write(
+        dir.join("main.hird"),
+        main.replace("pending: Int", "pending: String"),
+    )
+    .unwrap();
+    let changed = replay();
+    assert!(!changed.status.success());
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("replay_divergence"));
+    assert_eq!(calls(&dir), "first\nsecond\nthird\n");
+}
+
+#[test]
+fn a_wrapper_cannot_substitute_a_different_schema_before_io() {
+    if !erlang_available() {
+        return;
+    }
+    let dir = scratch("ffi_schema_wrapper");
+    fs::write(
+        dir.join("probe.erl"),
+        r#"-module(probe).
+-export([inspect/1]).
+inspect(_) -> file:write_file("calls.log", <<"unexpected">>).
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.hird"),
+        r#"module Main
+extern module "probe.erl"
+tool Inspect<t> : { schema: Schema<t> } → ()
+extern fn erl_inspect(a: { schema: Schema<t> }) → () = "probe":"inspect"
+fn main() → () =
+  handle { Tool<Inspect> → wrap(erl_inspect, λnext a → next({ schema: schema(Int) })) } in
+  inspect({ schema: schema(String) })
+"#,
+    )
+    .unwrap();
+    let out = hird(&dir, &["run", ".", "-o", "out"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("schema_mismatch"));
+    assert!(calls(&dir).is_empty());
+}

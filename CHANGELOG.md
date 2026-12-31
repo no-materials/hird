@@ -10,6 +10,13 @@ schedule and is not covered by these entries.
 
 ## [Unreleased]
 
+### Added
+
+- `schema(T)` derives a typed descriptor for structured tool arguments.
+  Audit records preserve the descriptor for offline replay. `Schema` is now
+  a reserved type name. Replace fixture declarations and hand-written
+  schema values with the built-in `Schema<T>` and `schema(T)`.
+
 ## [0.5.0] — 2026-12-16
 
 Hirð tools can now call Erlang functions. Wrap a handler to meter calls,

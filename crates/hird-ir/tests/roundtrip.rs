@@ -404,6 +404,7 @@ fn canon_expr(expr: &IrExpr, map: &mut VarMap) -> IrExpr {
         IrExpr::Stand(stand) => IrExpr::Stand(IrStand {
             result_type: canon_type(&stand.result_type, map),
         }),
+        IrExpr::Schema { .. } => expr.clone(),
         IrExpr::Counter(e) => IrExpr::Counter(IrCounter {
             result_type: canon_type(&e.result_type, map),
         }),
@@ -779,7 +780,6 @@ fn generic_tool_round_trips() {
     // record, result, and trailing row are re-emitted and re-lowered intact.
     assert_roundtrips(
         "type Prompt = Prompt(String)\n\
-         type Schema<t> = Schema(String)\n\
          type ParseError = ParseError(String)\n\
          tool LLMCall<t> : { prompt: Prompt, schema: Schema<t> } -> t ! {Exn<ParseError>}\n\
          fn ask(p: Prompt, s: Schema<Int>) -> Int ! {Exn<ParseError>, Tool<LLMCall>} =\n\
@@ -1314,5 +1314,13 @@ fn wrapped_handlers_round_trip() {
           fn run() -> Int ! {Install} =
             install { Tool<Read> -> wrap(mock, \next a -> next(a)) } in
             handle { Tool<Read> -> wrap(mock, \next a -> next(a) + 1) } in read({ n: 1 })",
+    );
+}
+
+#[test]
+fn structural_schema_round_trips() {
+    assert_roundtrips(
+        "type alias Entry = { count: Int, names: List<String> }
+         fn describe() → Schema<Entry> = schema(Entry)",
     );
 }

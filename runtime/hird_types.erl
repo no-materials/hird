@@ -13,10 +13,11 @@
 -module(hird_types).
 
 -export([encode_invocation/2, decode_invocation/3, decode_tool/2,
-         decode_caller/2, check_result/4]).
+         decode_caller/2, check_result/4, check_schemas/4]).
 
 -type shape() ::
     unit | int | float | string | bool
+    | {schema, shape()}
     | {list, shape()} | {tuple, [shape()]}
     | {record, [{atom(), shape()}]}
     | {adt, atom(), [shape()]}
@@ -120,6 +121,10 @@ value(bool, _Types, true) ->
     <<"{\"ctor\":\"True\",\"args\":[]}">>;
 value(bool, _Types, false) ->
     <<"{\"ctor\":\"False\",\"args\":[]}">>;
+value({schema, S}, Types, S) ->
+    {Tag, Shapes, Values} = schema_node(S),
+    [<<"{\"ctor\":">>, string(Tag), <<",\"args\":[">>,
+     join(zip(Shapes, Values, Types)), <<"]}">>];
 value({list, Elem}, Types, L) when is_list(L) ->
     [$[, join([value(Elem, Types, V) || V <- L]), $]];
 value({tuple, Shapes}, Types, T)
@@ -138,6 +143,33 @@ value({adt, _, _} = Shape, Types, V) ->
      join(zip(Instantiated, Fields, Types)), <<"]}">>];
 value(Shape, _Types, V) ->
     erlang:error({unencodable, Shape, V}).
+
+%% The descriptor uses the ordinary constructor encoding. Record fields
+%% form a fixed-length array of label/descriptor pairs in compiler order.
+%% Both directions walk the expected shape, never atoms from input text.
+schema_node(string) -> {<<"String">>, [], []};
+schema_node(int) -> {<<"Int">>, [], []};
+schema_node(bool) -> {<<"Bool">>, [], []};
+schema_node({list, S}) -> {<<"List">>, [{schema, S}], [S]};
+schema_node({record, Fields}) ->
+    Pairs = [{tuple, [string, {schema, S}]} || {_, S} <- Fields],
+    Values = [{atom_to_binary(K, utf8), S} || {K, S} <- Fields],
+    {<<"Record">>, [{tuple, Pairs}], [list_to_tuple(Values)]}.
+
+%% A wrapper may replace arguments on the way to next. Check the actual
+%% descriptors against the call site before any I/O, even without a sink.
+-spec check_schemas(atom(), [shape()], map(), table()) -> ok.
+check_schemas(Tool, TypeArgs, Args, #{tools := Tools}) ->
+    #{args := {record, Fields}} = maps:get(Tool, Tools),
+    lists:foreach(fun
+        ({Label, {schema, S}}) ->
+            Expected = subst(S, TypeArgs),
+            case Args of
+                #{Label := Expected} -> ok;
+                _ -> erlang:error({schema_mismatch, Tool, Label})
+            end;
+        (_) -> ok
+    end, Fields).
 
 %% Validate only the result of a wrapped extern. No record, JSON fragments
 %% or timestamp are needed before the wrapper sees the value.
@@ -215,6 +247,7 @@ zip([S | Ss], [V | Vs], Types) -> [value(S, Types, V) | zip(Ss, Vs, Types)].
 
 %% A shape with the parameters of its ADT or generic tool instantiated.
 subst({param, N}, Params) -> lists:nth(N + 1, Params);
+subst({schema, S}, Params) -> {schema, subst(S, Params)};
 subst({list, S}, Params) -> {list, subst(S, Params)};
 subst({tuple, Ss}, Params) -> {tuple, [subst(S, Params) || S <- Ss]};
 subst({record, Fs}, Params) ->
@@ -549,6 +582,13 @@ dvalue(bool, _Types, Bin) ->
         <<"False">> -> {false, Rest};
         _ -> erlang:error({decode_error, {unknown_constructor, bool, Name}})
     end;
+dvalue({schema, S}, Types, Bin) ->
+    {Tag, Shapes, Expected} = schema_node(S),
+    {Name, R1} = dctor_open(Bin),
+    Name =:= Tag orelse erlang:error({decode_error, schema_mismatch}),
+    {Values, R2} = darray(Shapes, Types, R1),
+    Values =:= Expected orelse erlang:error({decode_error, schema_mismatch}),
+    {S, dtok($}, R2)};
 dvalue({list, Elem}, Types, Bin) ->
     R1 = dtok($[, Bin),
     case ws(R1) of

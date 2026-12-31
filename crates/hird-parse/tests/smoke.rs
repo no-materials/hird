@@ -1098,3 +1098,14 @@ fn wrap_is_only_a_whole_arm_handler() {
         "wrap remains a name outside call position"
     );
 }
+
+#[test]
+fn schema_takes_one_type_and_remains_a_field_name() {
+    assert!(hird_parse::parse("fn f() = { schema: schema(List<{ ok: Bool }>) }", 0).is_ok());
+    for bad in ["schema()", "schema(42)", "schema(Int, String)"] {
+        assert!(
+            !hird_parse::parse(&format!("fn f() = {bad}"), 0).is_ok(),
+            "{bad}"
+        );
+    }
+}

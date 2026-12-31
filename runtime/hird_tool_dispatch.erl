@@ -41,8 +41,8 @@
 %% with `{handler_result, ToolName, Mismatch}` or
 %% `{handler_error, ToolName, Mismatch}` instead of reaching it. A live
 %% call's arguments come from checked Hirð code, so the mismatch is the
-%% handler's. Without an audit sink nothing is encoded, so nothing is
-%% checked.
+%% handler's. Without an audit sink result encoding is skipped. Generated
+%% bindings independently check schema arguments before handler entry.
 -spec call(atom(), [hird_types:shape()], binary(), #{term() => fun()},
            term()) -> term().
 call(ToolName, TypeArgs, Site, Handlers, Args) ->

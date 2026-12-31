@@ -242,9 +242,17 @@ schema-typed: the schema argument fixes the result type, and a
 non-conforming response raises `Exn<ParseError>`.
 
 ```
-fn triage(p: Prompt, s: Schema<Ticket>) → Ticket
-  ! {Tool<LLMCall>, Exn<ParseError>} = llm_call({ prompt: p, schema: s })
+type alias Ticket = { category: String, priority: Int }
+
+fn triage(p: Prompt) → Ticket ! {Tool<LLMCall>, Exn<ParseError>} =
+  llm_call({ prompt: p, schema: schema(Ticket) })
 ```
+
+`schema(Ticket)` has type `Schema<Ticket>`. It describes the record without
+constructing a sample ticket. Use closed records, lists, `String`, `Int`
+and predeclared `Bool` (C0072). Ordinary functions can forward schemas.
+Tools can accept them only as direct argument fields declared with
+`Schema<…>` (C0032).
 
 A generic tool is recorded at the types each use fixes: every call (or
 use as a value) must fix its type parameters to concrete types, so a
@@ -652,8 +660,8 @@ cannot cross a tool boundary (C0032).
   predeclared, so they need no declaration.
 - **Built-in type names are taken** (C0063): no `type`, `type alias`,
   `tool`, or actor message type may be named `Int`, `Float`, `String`,
-  `List`, `Pid`, `ReplyTo`, `Clock`, `Counter` or `Gate`. A list-shaped ADT needs
-  its own name (`type Seq<a> = Cons(a, Seq<a>) | Nil`).
+  `List`, `Schema`, `Pid`, `ReplyTo`, `Clock`, `Counter` or `Gate`. A list-shaped
+  ADT needs its own name (`type Seq<a> = Cons(a, Seq<a>) | Nil`).
 - **Handlers return `Next<State>`, not `State`**: `= st` in a handler is a
   type error — write `= Continue(st)`; stop with `= Stop`.
 - **Handler maps never cross `spawn`/`supervise`**: a `handle` block around

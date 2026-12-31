@@ -859,6 +859,7 @@ impl<'a> Reader<'a> {
         adts: &AdtTable,
     ) -> Result<WireValue, DecodeError> {
         match (name.as_str(), args) {
+            ("Schema", [inner]) => self.schema(inner),
             ("Int", []) => {
                 let text = self.number_str()?;
                 if text.contains(['.', 'e', 'E']) {
@@ -919,6 +920,51 @@ impl<'a> Reader<'a> {
                 Ok(WireValue::Ctor(ctor_name.clone(), values))
             }
         }
+    }
+
+    /// A schema has exactly one value at each concrete type. Walk the
+    /// expected type so neither recursion nor field names come from the log.
+    fn schema(&mut self, ty: &Type) -> Result<WireValue, DecodeError> {
+        self.expect(b'{')?;
+        self.key("ctor")?;
+        let tag = self.string()?;
+        self.expect(b',')?;
+        self.key("args")?;
+        self.expect(b'[')?;
+        let mut args = Vec::new();
+        match (tag.as_str(), ty) {
+            ("Record", Type::TyRecord(fields)) => {
+                self.expect(b'[')?;
+                let mut pairs = Vec::with_capacity(fields.len());
+                for (i, (label, field)) in fields.iter().enumerate() {
+                    if i > 0 {
+                        self.expect(b',')?;
+                    }
+                    self.expect(b'[')?;
+                    if self.string()? != label.as_str() {
+                        return Err(self.error(format!("expected schema field `{label}`")));
+                    }
+                    self.expect(b',')?;
+                    let child = self.schema(field)?;
+                    self.expect(b']')?;
+                    pairs.push(WireValue::Tuple(Vec::from([
+                        WireValue::string(label.as_str()),
+                        child,
+                    ])));
+                }
+                self.expect(b']')?;
+                args.push(WireValue::List(pairs));
+            }
+            ("List", Type::TyCon(name, items)) if name.as_str() == "List" && items.len() == 1 => {
+                args.push(self.schema(&items[0])?);
+            }
+            ("Int" | "String" | "Bool", Type::TyCon(name, params))
+                if tag == name.as_str() && params.is_empty() => {}
+            _ => return Err(self.error(format!("schema does not describe `{ty}`"))),
+        }
+        self.expect(b']')?;
+        self.expect(b'}')?;
+        Ok(WireValue::ctor(tag.as_str(), args))
     }
 
     /// Decodes a fixed-arity JSON array elementwise through `elem`.

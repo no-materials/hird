@@ -543,3 +543,26 @@ fn imported_actor_can_be_a_supervised_child() {
         ),
     ]));
 }
+
+#[test]
+fn schema_checks_survive_imports_without_constructors() {
+    let checked = check_modules(&[
+        (
+            "Data",
+            "module Data
+          type Hidden = Hidden(Schema<Int>)
+          pub type Container = Wrap(Hidden)
+          type Bool = Yes | No
+          pub type alias Flags = { ok: Bool }",
+        ),
+        (
+            "Main",
+            "module Main
+          use Data.{Container, Flags}
+          tool Read : {} → Container
+          fn flags() = schema(Flags)",
+        ),
+    ]);
+    assert!(checked.contains("C0032"), "{checked}");
+    assert!(checked.contains("C0072"), "{checked}");
+}

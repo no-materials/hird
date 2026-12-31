@@ -83,7 +83,6 @@ fn tool_declares_function_and_record() {
 fn generic_tool_generalises_with_trailing_row() {
     insta::assert_snapshot!(check_str(
         "type Prompt = Prompt(String)\n\
-         type Schema<t> = Schema(String)\n\
          type ParseError = ParseError(String)\n\
          tool LLMCall<t> : { prompt: Prompt, schema: Schema<t> } -> t ! {Exn<ParseError>}"
     ));
@@ -142,7 +141,6 @@ fn undeclared_tool_effect_is_rejected() {
 fn generic_tool_call_instantiates_result() {
     insta::assert_snapshot!(check_str(
         "type Prompt = Prompt(String)\n\
-         type Schema<t> = Schema(String)\n\
          type ParseError = ParseError(String)\n\
          tool LLMCall<t> : { prompt: Prompt, schema: Schema<t> } -> t ! {Exn<ParseError>}\n\
          fn ask(p: Prompt, s: Schema<Int>) -> Int ! {Exn<ParseError>, Tool<LLMCall>} =\n\
@@ -186,7 +184,6 @@ fn handle_mismatched_tool_handler_rejected() {
 fn generic_tool_monomorphic_handler_accepted() {
     insta::assert_snapshot!(check_str(
         "type Prompt = Prompt(String)\n\
-         type Schema<t> = Schema(String)\n\
          type ParseError = ParseError(String)\n\
          tool LLMCall<t> : { prompt: Prompt, schema: Schema<t> } -> t ! {Exn<ParseError>}\n\
          fn mock(args: { prompt: Prompt, schema: Schema<Int> }) -> Int = 42\n\
@@ -454,4 +451,60 @@ fn generic_tool_use_at_an_unrepresentable_type_is_rejected() {
          fn fun() -> () ! {Tool<Echo>} = let g = echo({ v: \\n -> n + 1 }) in ()\n\
          fn cap() -> () ! {Tool<Echo>, Clock} = let c = echo({ v: clock() }) in ()"
     ));
+}
+
+#[test]
+fn schema_derivation_is_structural_and_pure() {
+    let checked = check_str(
+        "type alias Item = { text: String, valid: Bool }
+         type alias Batch = { count: Int, items: List<Item> }
+         fn forward(s: Schema<t>) → Schema<t> = s
+         fn batch() → Schema<Batch> =
+           forward(schema({ items: List<{ valid: Bool, text: String }>, count: Int }))",
+    );
+    assert!(!checked.contains("error["), "{checked}");
+}
+
+#[test]
+fn schemas_require_concrete_supported_types() {
+    for (source, code) in [
+        ("type Schema<t> = Custom(String)", "C0063"),
+        (
+            "tool Read<t> : { schema: Schema<t> } → t
+             fn ask(s: Schema<t>) → t ! {Tool<Read>} = read({ schema: s })",
+            "C0062",
+        ),
+        ("fn f() = schema(t)", "C0012"),
+        ("fn f() → Schema<Int> = schema(String)", "C0001"),
+        ("fn f() = schema({ entry: List<Float> })", "C0072"),
+        ("fn f() = schema(Schema<Int>)", "C0072"),
+        ("fn f() = schema(Int → String)", "C0072"),
+        ("fn f() = schema(Clock)", "C0072"),
+        ("fn f() = schema(Pid<Int>)", "C0072"),
+        ("type Bool = Yes | No\nfn f() = schema(Bool)", "C0072"),
+        (
+            "pub opaque type Key = Secret(String)\nfn f() = schema(Key)",
+            "C0072",
+        ),
+    ] {
+        let checked = check_str(source);
+        assert!(checked.contains(code), "{source}: {checked}");
+    }
+}
+
+#[test]
+fn schemas_cross_only_declared_argument_fields() {
+    for source in [
+        "tool Read : {} → Schema<Int>",
+        "tool Read : {} → () ! {Exn<Schema<Int>>}",
+        "tool Read : { x: { y: Schema<Int> } } → ()",
+        "tool Read : { x: Schema<Float> } → ()",
+        "type Box<a> = Box(Schema<a>)\ntool Read : { x: Box<Int> } → ()",
+        "tool Read<t> : { x: t } → ()\nfn f() → () ! {Tool<Read>} = read({ x: schema(Int) })",
+        "tool Read<t> : {} → t\nfn f() → Schema<Int> ! {Tool<Read>} = read({})",
+        "tool Read<t> : { x: Schema<t> } → t\nfn f(s: Schema<Float>) → Float ! {Tool<Read>} = read({ x: s })",
+    ] {
+        let checked = check_str(source);
+        assert!(checked.contains("C0032"), "{source}: {checked}");
+    }
 }
