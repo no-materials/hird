@@ -1,0 +1,23 @@
+module Runs
+
+extern module "runs.erl"
+
+type alias Start = { work: String, retry_of: Option<String> }
+type alias Finish = { id: String, succeeded: Bool, artifact: Option<String> }
+
+tool BeginRun : Start → String
+tool EndRun : Finish → ()
+
+extern fn fresh_id(args: Start) → String = "runs":"fresh_id"
+
+// The dispatcher records the ID and serves the same ID on replay.
+pub fn start(work: String, retry_of: Option<String>) → String =
+  handle { Tool<BeginRun> → fresh_id } in
+  begin_run({ work: work, retry_of: retry_of })
+
+// The audit entry itself is the marker. Execution and review are separate.
+fn recorded(args: Finish) → () = ()
+
+pub fn finish(id: String, succeeded: Bool, artifact: Option<String>) → () =
+  handle { Tool<EndRun> → recorded } in
+  end_run({ id: id, succeeded: succeeded, artifact: artifact })

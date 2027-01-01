@@ -84,11 +84,17 @@ headers and raw error bodies out of the record. Offline replay uses the
 recorded result without a key or network access. Its usage describes the
 original call, so exclude replay runs from spending totals.
 
+## Run evidence
+
+[Record and compare attempts](runs/README.md) with typed run boundaries,
+automatic cost calculation from a captured OpenAI price sheet and
+independent artifact reviews. Both examples run offline.
+
 ## Run the examples
 
 Use `demo/run-integration.sh <name>` in place of `hird run demo/<name>`.
-Each demo directory contains only the entry point, so running or checking
-it alone leaves the integration import unresolved. The script assembles
+The demo directories omit their integration modules, so running or checking
+them alone leaves imports unresolved. The script assembles
 the sources in a temporary directory and preserves the working directory
 for Beads discovery and audit paths. For a manual check, run
 `hird check _build/beads-example` after the copy step above.
