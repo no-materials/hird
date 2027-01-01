@@ -1349,3 +1349,181 @@ fn main() → () =
         std::io::ErrorKind::WouldBlock
     );
 }
+
+/// Stage both sides of the run evidence example in separate source directories.
+fn run_example(name: &str) -> PathBuf {
+    let dir = scratch(name);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for demo in ["runs", "assess"] {
+        let src = dir.join(demo);
+        fs::create_dir(&src).unwrap();
+        copy_integration(&src, "openai");
+        for file in ["pricing.erl", "pricing.hird"] {
+            fs::copy(root.join("integrations/openai").join(file), src.join(file)).unwrap();
+        }
+        let example = root.join("demo").join(demo);
+        fs::copy(example.join("main.hird"), src.join("main.hird")).unwrap();
+        if demo == "runs" {
+            copy_integration(&src, "runs");
+        } else {
+            fs::copy(example.join("evidence.erl"), src.join("evidence.erl")).unwrap();
+        }
+    }
+    fs::copy(
+        root.join("integrations/openai/prices.example.json"),
+        dir.join("prices.json"),
+    )
+    .unwrap();
+    dir
+}
+
+/// Run without inheriting operator credentials, original recordings or reviews.
+fn run_evidence(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_hird"))
+        .current_dir(dir)
+        .env_remove("OPENAI_API_KEY")
+        .env("HIRD_CACHE_DIR", dir.join("cache"))
+        .env("HIRD_OPENAI_PRICES", "prices.json")
+        .env("HIRD_RUN_LOG", "original.jsonl")
+        .env("HIRD_REVIEWS", "reviews.jsonl")
+        .arg("run")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// Parse successful JSONL output, retaining the order of calls within a run.
+fn json_lines(output: &Output) -> Vec<serde_json::Value> {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn runs_replay_at_original_prices_and_match_independent_reviews() {
+    use serde_json::json;
+    if !erlang_available() {
+        return;
+    }
+    let dir = run_example("ffi_run_review");
+    let live = run_evidence(&dir, &["runs"]);
+    let rows = json_lines(&live);
+    fs::write(dir.join("original.jsonl"), &live.stdout).unwrap();
+    let ids: Vec<_> = rows
+        .iter()
+        .filter(|r| r["tool"] == "BeginRun")
+        .map(|r| &r["result"]["ok"])
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    let first = json!({"id":ids[0],"artifact":"failure-record","reviewer_seconds":0,
+        "outcome":{"verdict":"rejected","evidence":"check/1"}});
+    let mut second = json!({"id":ids[1],"artifact":"patch-b","reviewer_seconds":180,
+        "outcome":{"verdict":"accepted","evidence":"review/2"}});
+    fs::write(dir.join("reviews.jsonl"), format!("{second}\n{first}\n")).unwrap();
+
+    // A changed sheet cannot reprice a recording. Replaying a handler that
+    // generated fresh IDs would diverge at the first EndRun.
+    fs::write(dir.join("prices.json"), "[]").unwrap();
+    let replay = run_evidence(&dir, &["runs", "--replay", "original.jsonl"]);
+    assert!(replay.status.success(), "{replay:?}");
+    for tool in ["BeginRun", "ReadOpenaiPrices", "Generate", "EndRun"] {
+        assert_eq!(records(&live, tool), records(&replay, tool));
+    }
+    let assess = || run_evidence(&dir, &["assess", "--audit-file", "assessment.jsonl"]);
+    let report = json_lines(&assess());
+    assert_eq!(report.len(), 2);
+    assert_eq!(report[0]["calculated_usd"], "0.040000000000");
+    assert_eq!(report[0]["calls"][0]["generation"]["error"], "Refused");
+    assert_eq!(report[0]["review"], first);
+    assert_eq!(report[1]["run"]["retry_of"], *ids[0]);
+    assert_eq!(report[1]["calculated_usd"], "0.068000000000");
+    assert_eq!(report[1]["review"], second);
+    let audit = fs::read_to_string(dir.join("assessment.jsonl")).unwrap();
+    assert!(
+        !audit.contains("candidate") && !audit.contains("diagnose"),
+        "unexpected content in assessment"
+    );
+
+    second["artifact"] = json!("patch-c");
+    for reviews in [second.to_string(), format!("{first}\n{first}")] {
+        fs::write(dir.join("reviews.jsonl"), reviews).unwrap();
+        let out = assess();
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    }
+    assert_eq!(fs::read(dir.join("original.jsonl")).unwrap(), live.stdout);
+}
+
+#[test]
+fn incomplete_evidence_keeps_known_subtotals_and_never_counts_a_run_twice() {
+    use serde_json::json;
+    if !erlang_available() {
+        return;
+    }
+    let dir = run_example("ffi_run_gaps");
+    fs::write(dir.join("reviews.jsonl"), "").unwrap();
+    let rows = json_lines(&run_evidence(&dir, &["runs"]));
+    let assess = |events: &[serde_json::Value]| {
+        let lines: Vec<_> = events.iter().map(ToString::to_string).collect();
+        fs::write(dir.join("original.jsonl"), lines.join("\n")).unwrap();
+        run_evidence(&dir, &["assess", "--audit-file", "assessment.jsonl"])
+    };
+
+    // Lose the first end marker, then stop in the middle of the retry.
+    let mut cut = rows.clone();
+    cut.retain(|r| r["tool"] != "EndRun");
+    let report = json_lines(&assess(&cut));
+    assert_eq!(report.len(), 2);
+    for item in &report {
+        assert!(
+            item["execution"].is_null() && item["calculated_usd"].is_null(),
+            "{item}"
+        );
+        assert!(item["review"].is_null(), "{item}");
+    }
+    assert_eq!(report[0]["known_usd"], "0.040000000000");
+    assert_eq!(report[1]["known_usd"], "0.068000000000");
+
+    let mut mixed = rows.clone();
+    // A write premium requires a separate count. The first result lacks it.
+    mixed[1]["result"]["ok"][0]["usd_micros_per_million"]["cache_write"] = json!(3000000);
+    mixed[7]["result"]["ok"] = json!({"ctor":"GenerationFailed","args":[
+        {"ctor":"Timeout","args":[]},{"ctor":"None","args":[]}]});
+    let report = json_lines(&assess(&mixed));
+    assert!(
+        report[0]["calculated_usd"].is_null(),
+        "missing cache breakdown"
+    );
+    assert_eq!(report[1]["known_usd"], "0.034000000000");
+    assert!(report[1]["calculated_usd"].is_null(), "unmetered timeout");
+
+    // Interleaving another process must not close the first run. Charge
+    // premium cache writes once, even alongside discounted cache reads.
+    let mut other = rows[4..].to_vec();
+    for row in &mut other {
+        row["caller"] = json!("Worker.run@workers/b");
+    }
+    let rates = &mut other[1]["result"]["ok"][0]["usd_micros_per_million"];
+    rates["cache_write"] = json!(3000000);
+    other[2]["result"]["ok"]["args"][1]["cache_write_tokens"]["args"][0] = json!(1000);
+    let mut interleaved = rows[..4].to_vec();
+    interleaved[1]["result"]["ok"] = json!([]);
+    interleaved.splice(2..2, other);
+    let report = json_lines(&assess(&interleaved));
+    assert!(report[0]["calculated_usd"].is_null(), "missing price");
+    assert_eq!(report[1]["calculated_usd"], "0.069000000000");
+
+    let mut duplicated = rows.clone();
+    duplicated.extend(rows);
+    let rejected = assess(&duplicated);
+    assert!(
+        !rejected.status.success(),
+        "repeated original counted twice"
+    );
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("duplicate_run_id"),
+        "{rejected:?}"
+    );
+}

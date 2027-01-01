@@ -1,0 +1,41 @@
+module Pricing
+
+use Openai.{OpenaiUsage}
+
+extern module "pricing.erl"
+
+// Millionths of a US dollar per million tokens, equivalently USD trillionths
+// per token. Keep the integer product exact even for a single cached token.
+pub type alias Rate = {
+  model: String, source: String, version: String,
+  usd_micros_per_million: { input: Int, cached: Int, cache_write: Int, output: Int }
+}
+
+tool ReadOpenaiPrices : {} → List<Rate>
+extern fn read_prices(args: {}) → List<Rate> = "pricing":"read"
+
+// Capture before the first call. Assessment uses only this recorded version.
+pub fn snapshot() → List<Rate> =
+  handle { Tool<ReadOpenaiPrices> → read_prices } in read_openai_prices({})
+
+pub fn lookup(rates: List<Rate>, model: String) → Option<Rate> =
+  match rates {
+    [] → None,
+    [rate, ..rest] → if rate.model == model then Some(rate) else lookup(rest, model),
+  }
+
+// Cached reads and writes are included in input. Reasoning is included in output.
+pub fn cost(sheet: Rate, usage: OpenaiUsage) → Option<Int> =
+  let rate = sheet.usd_micros_per_million in
+  let ordinary = usage.input_tokens - usage.cached_tokens in
+  let base = usage.cached_tokens * rate.cached + usage.output_tokens * rate.output in
+  let amount = match usage.cache_write_tokens {
+    Some(n) → Some(base + (ordinary - n) * rate.input + n * rate.cache_write),
+    None → if ordinary == 0 || rate.cache_write == rate.input
+      then Some(base + ordinary * rate.input)
+      else None,
+  } in
+  match amount {
+    Some(n) → if n > 9223372036854775807 then None else Some(n),
+    None → None,
+  }

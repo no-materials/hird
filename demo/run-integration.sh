@@ -15,5 +15,16 @@ shift
 root=$(cd "$(dirname "$0")/.." && pwd)
 src=$(mktemp -d)
 trap 'rm -rf "$src"' EXIT
-cp "$root/demo/$name/main.hird" "$root/integrations/$name/$name".{hird,erl} "$src/"
+cp "$root/demo/$name/main.hird" "$src/"
+case "$name" in
+  runs|assess)
+    cp "$root/integrations/openai/"{openai,pricing}.{hird,erl} "$src/"
+    if [[ $name == runs ]]; then
+      cp "$root/integrations/runs/runs".{hird,erl} "$src/"
+    else
+      cp "$root/demo/assess/evidence.erl" "$src/"
+    fi
+    ;;
+  *) cp "$root/integrations/$name/$name".{hird,erl} "$src/" ;;
+esac
 hird run "$src" "$@"

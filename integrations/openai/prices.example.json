@@ -1,0 +1,13 @@
+[
+  {
+    "model": "example-model",
+    "source": "illustrative",
+    "version": "1",
+    "usd_micros_per_million": {
+      "input": 2000000,
+      "cached": 500000,
+      "cache_write": 2000000,
+      "output": 10000000
+    }
+  }
+]

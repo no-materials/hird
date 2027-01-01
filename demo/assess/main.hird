@@ -1,0 +1,114 @@
+module Main
+
+use Openai.{OpenaiUsage}
+use Pricing
+use Pricing.{Rate}
+
+extern module "evidence.erl"
+
+type alias Start = { id: String, work: String, retry_of: Option<String> }
+type alias Finish = { id: String, succeeded: Bool, artifact: Option<String> }
+type alias GenerationFact = { model: String, error: Option<String>, usage: Option<OpenaiUsage> }
+type Event = Began(Start) | Prices(List<Rate>) | Called(GenerationFact) | Ended(Finish)
+
+type alias Review = {
+  id: String, artifact: String, reviewer_seconds: Option<Int>,
+  outcome: Option<{ verdict: String, evidence: String }>
+}
+
+type alias Evidence = { streams: List<List<Event>>, reviews: List<Review> }
+type alias Call = { generation: GenerationFact, calculated_usd_trillionths: Option<Int> }
+type alias Attempt = {
+  run: Start, execution: Option<Finish>, rates: List<Rate>, calls: List<Call>,
+  known_usd_trillionths: Option<Int>, calculated_usd_trillionths: Option<Int>, review: Option<Review>
+}
+
+tool ReadEvidence : {} → Evidence
+tool PrintComparison : { attempts: List<Attempt> } → ()
+
+extern fn read(args: {}) → Evidence = "evidence":"read"
+extern fn print(args: { attempts: List<Attempt> }) → () = "evidence":"print"
+
+fn price(rates: List<Rate>, call: GenerationFact) → Call =
+  let amount = match (Pricing.lookup(rates, call.model), call.usage) {
+    (Some(rate), Some(usage)) → Pricing.cost(rate, usage),
+    _ → None,
+  } in
+  { generation: call, calculated_usd_trillionths: amount }
+
+// An empty set of priced calls is unknown unless the run completed
+// without making any calls. A measured zero still counts as evidence.
+fn subtotal(calls: List<Call>, known: Option<Int>, complete: Bool)
+  → (Option<Int>, Option<Int>) =
+  match calls {
+    [] → if complete then (known, known) else (known, None),
+    [call, ..rest] → match (known, call.calculated_usd_trillionths) {
+      (_, None) → subtotal(rest, known, False),
+      (None, Some(n)) → subtotal(rest, Some(n), complete),
+      (Some(sum), Some(n)) →
+        if sum > 9223372036854775807 - n then crash!("run subtotal out of range")
+        else subtotal(rest, Some(sum + n), complete),
+    },
+  }
+
+// A new start can follow a crash under the same supervised identity.
+// Leave it for the next attempt and retain only the observed subtotal.
+fn collect(events: List<Event>, rates: List<Rate>)
+  → (List<Call>, Option<Finish>, List<Event>) =
+  match events {
+    [Called(call), ..rest] →
+      let (calls, result, remaining) = collect(rest, rates) in
+      ([price(rates, call), ..calls], result, remaining),
+    [Ended(result), ..rest] → ([], Some(result), rest),
+    _ → ([], None, events),
+  }
+
+fn attempt(start: Start, events: List<Event>) → (Attempt, List<Event>) =
+  let (rates, body) = match events {
+    [Prices(sheet), ..rest] → (sheet, rest),
+    _ → ([], events),
+  } in
+  let (calls, result, remaining) = collect(body, rates) in
+  let complete = match result {
+    Some(end_record) → if end_record.id == start.id then True else crash!("mismatched run end"),
+    None → False,
+  } in
+  let initial = if complete && calls == [] then Some(0) else None in
+  let (known, total) = subtotal(calls, initial, complete) in
+  ({ run: start, execution: result, rates: rates, calls: calls,
+     known_usd_trillionths: known, calculated_usd_trillionths: total, review: None }, remaining)
+
+fn attempts(streams: List<List<Event>>) → List<Attempt> =
+  match streams {
+    [] → [],
+    [[], ..more] → attempts(more),
+    [[Began(start), ..events], ..more] →
+      let (item, rest) = attempt(start, events) in
+      [item, ..attempts([rest, ..more])],
+    _ → crash!("unexpected run event or unscoped generation"),
+  }
+
+fn attach(review: Review, items: List<Attempt>) → List<Attempt> =
+  match items {
+    [] → crash!("unmatched review"),
+    [item, ..rest] →
+      if item.run.id != review.id then [item, ..attach(review, rest)]
+      else match (item.execution, item.review) {
+        (Some(result), None) →
+          if result.artifact == Some(review.artifact)
+          then [{ review: Some(review), ..item }, ..rest]
+          else crash!("review refers to a different artifact"),
+        _ → crash!("duplicate review or incomplete attempt"),
+      },
+  }
+
+fn compare(items: List<Attempt>, reviews: List<Review>) → List<Attempt> =
+  match reviews {
+    [] → items,
+    [review, ..rest] → compare(attach(review, items), rest),
+  }
+
+fn main() → () =
+  handle { Tool<ReadEvidence> → read, Tool<PrintComparison> → print } in
+  let evidence = read_evidence({}) in
+  print_comparison({ attempts: compare(attempts(evidence.streams), evidence.reviews) })

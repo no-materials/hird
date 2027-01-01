@@ -1,0 +1,34 @@
+// Two offline attempts at the same task. The second uses a cached prompt.
+module Main
+
+use Runs
+use Pricing
+use Openai
+use Openai.{Generate, Generation, GenerationRequest, Generated, GenerationFailed, Refused}
+
+fn fixture(args: GenerationRequest<String>) → Generation<String> =
+  let usage = {
+    input_tokens: 10000, cached_tokens: 0, cache_write_tokens: None,
+    output_tokens: 2000, reasoning_tokens: 30, total_tokens: 12000
+  } in
+  if args.prompt == "diagnose"
+    then GenerationFailed(Refused, Some(usage))
+    else Generated("candidate", { cached_tokens: 4000, cache_write_tokens: Some(0), ..usage })
+
+fn ask(prompt: String) → Generation<String> ! {Tool<Generate>} =
+  Openai.generate({
+    model: "example-model", prompt: prompt, max_output_tokens: 2048, schema: schema(String)
+  })
+
+fn main() → () =
+  handle { Tool<Generate> → fixture } in
+  let id = Runs.start("diagnostics", None) in
+  let _ = Pricing.snapshot() in
+  let _ = ask("diagnose") in
+  Runs.finish(id, False, Some("failure-record"));
+
+  let retry = Runs.start("diagnostics", Some(id)) in
+  let _ = Pricing.snapshot() in
+  let _ = ask("revise") in
+  let _ = ask("check") in
+  Runs.finish(retry, True, Some("patch-b"))
